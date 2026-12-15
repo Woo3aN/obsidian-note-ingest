@@ -186,7 +186,9 @@ class Reliability(unittest.TestCase):
         self.assertNotIn("Sample", self.cli("outline", self.note))
         self.assertNotIn("Hidden", self.cli(self.note, "--list", script="flatten_callouts"))
         self.cli(self.note, script="obsidian_lint")
-        self.cli("insert", self.note, "--anchor", "Act", "--content-file", self.draft, expect=1)
+        self.cli("insert", self.note, "--anchor", "Act", "--content-file", self.draft, "--dry-run")
+        with self.assertRaises(ValueError):
+            v.section_bounds(text + "## Activity\n", "Act")
         self.cli("replace", self.note, "--anchor", "## Sample", "--content-file", self.draft, expect=1)
         self.assertEqual(self.note.read_bytes(), text.encode())
         self.cli("replace", self.note, "--anchor", "## Start", "--content-file", self.draft, "--no-diff")

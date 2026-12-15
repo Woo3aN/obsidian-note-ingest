@@ -52,6 +52,14 @@ python scripts/vaultio.py patch "课程.md" --edits-file edits.txt --expect-sha2
 - 各份 PDF 使用独立的输出目录，避免同名页图覆盖。渲染后先核页码、边界和图注。未引用附件可能属于其他笔记，先核实归属。
 - 新版材料先定位变化页。文本差异无法覆盖纯图变化，扫描页和答案图需另查。官方答案到手后明确哪些题已核对、哪些答案需要修订。
 
+## 常用选项与易丢失的格式
+
+- `new --tags "标签一,标签二"` 设置标签。`insert --at after-heading` 放在标题后，默认 `--at end-of-section` 放在章节末尾。`--content-file` 接整理稿。
+- `flatten_callouts.py "课程.md" --lines 12,45 --dry-run` 按行预览。也可用 `--kinds example,note` 按类型选择。先核对首行再考虑 `--plain`。
+- `renderpages.py "材料.pdf" --pages 2,5-7 --out "临时目录"` 可核对扫描页和公式。每份材料单独用一个目录。
+- 保留 Markdown 行尾两个空格形成的硬换行，避免 NFKC 改变全角字符。表格内的绝对值用 `\lvert x\rvert`，条件概率用 `P(y \mid x)`。图片和图注分行，避免表格列数不一致。
+- 整章重排时先在临时目录切出章前、本章、章后三段。仅改本章，用整块 `patch` 合并，核对首尾段与原文一致。保留用户未要求更改的题号、链接和待办。
+
 ## 备份与回滚
 
 ```sh

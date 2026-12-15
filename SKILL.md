@@ -104,7 +104,9 @@ python scripts/vaultio.py check "课程.md" --content-file "整理稿.md" --json
 | 替换整节或单行 | `replace` 默认到下一同级或更高级标题前。单行须同时指定 `--anchor` 和 `--until`，后者按子串匹配并包含该行 |
 | 多处修改或重排 | `patch --edits-file edits.txt`。从现文复制唯一且互不重叠的 OLD，见[批量修改格式](references/pitfalls.md) |
 
-选择唯一完整标题。用清单时，预览与正式命令均加 `--manifest review.yaml`。不使用清单时去掉此参数。用户要求不留索引时按清单指南的无索引流程处理。
+优先使用完整标题。仅当片段唯一时可简写。确实需要同名小节时，核对锚点后使用 `--allow-duplicate`。写入后可用 `--no-diff` 省略差异输出。
+
+用清单时，预览与正式命令均加 `--manifest review.yaml`。不使用清单时去掉此参数。用户要求不留索引时按清单指南的无索引流程处理。
 
 ```sh
 python scripts/vaultio.py insert "课程.md" --anchor "## 标题" --content-file "整理稿.md" --manifest review.yaml --dry-run

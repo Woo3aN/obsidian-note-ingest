@@ -351,6 +351,8 @@ def section_bounds(text: str, target: str, mode: str = "end-of-section") -> tupl
 
     candidates = [i for i, h in enumerate(heads)
                   if target.strip() in (h["raw"].strip(), h["title"])]
+    if not candidates and target.strip():
+        candidates = [i for i, h in enumerate(heads) if target.strip() in h["title"]]
     if len(candidates) > 1:
         raise ValueError("锚点不唯一，请使用含井号的完整标题，或改用 patch")
     if not candidates:
