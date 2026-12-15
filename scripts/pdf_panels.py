@@ -39,6 +39,7 @@
    那种图要手工量坐标或直接按整页裁。
    `--scan` 给的是粗定位，裁完仍要肉眼复核。
 """
+from _common import parse_pages
 import argparse
 import atexit
 import os
@@ -191,19 +192,6 @@ def trim_bg(im, tol=48, pad=10):
                     min(w, max(xs) + 1 + pad), min(h, max(ys) + 1 + pad))), bg
 
 
-def parse(s):
-    out = []
-    for part in str(s).replace(" ", "").split(","):
-        if not part:
-            continue
-        if "-" in part:
-            lo, hi = part.split("-")
-            out += list(range(int(lo), int(hi) + 1))
-        else:
-            out.append(int(part))
-    return out
-
-
 def main():
     ap = argparse.ArgumentParser(description="按纯色面板定位并裁出课件插图")
     ap.add_argument("pdf")
@@ -221,22 +209,24 @@ def main():
     ap.add_argument("--dpi", type=int, default=190)
     ap.add_argument("--min-cells", type=int, default=200)
     a = ap.parse_args()
+    if a.dpi <= 0:
+        ap.error("--dpi 必须为正整数")
 
     doc = pymupdf.open(a.pdf)
     atexit.register(doc.close)   # 进程退出时释放句柄（Windows 上不释放会挡住删除/覆盖该 PDF）
     color = hex2rgb(a.color)
 
     if a.probe:
-        probe(doc, parse(a.probe))
+        probe(doc, parse_pages(a.probe, len(doc)))
     if a.find:
-        for p in parse(a.find):
+        for p in parse_pages(a.find, len(doc)):
             ps = panels(doc, p, color, a.tol, min_cells=a.min_cells)
             msg = "   ".join(f"({b[0]},{b[1]})-({b[2]},{b[3]}) {b[2]-b[0]:.0f}x{b[3]-b[1]:.0f}pt"
                              for b in ps[:3])
             print(f"p{p:03d}  {msg or '无面板'}")
     if a.scan:
         reg = tuple(float(v) for v in a.region.split(",")) if a.region else None
-        for p in parse(a.scan):
+        for p in parse_pages(a.scan, len(doc)):
             bs = scan(doc, p, reg, span=a.span)
             msg = "   ".join(f"({b[0]},{b[1]})-({b[2]},{b[3]}) {b[2]-b[0]:.0f}x{b[3]-b[1]:.0f}pt"
                              for b in bs[:3])
@@ -245,7 +235,7 @@ def main():
         if not a.out:
             sys.exit("--crop 需要 --out")
         os.makedirs(a.out, exist_ok=True)
-        for p in parse(a.crop):
+        for p in parse_pages(a.crop, len(doc)):
             ps = panels(doc, p, color, a.tol, min_cells=a.min_cells)
             if not ps:
                 print(f"p{p:03d}  ✗ 无面板")

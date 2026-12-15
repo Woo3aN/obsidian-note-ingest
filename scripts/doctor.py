@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MODULES = {"python-pptx": "pptx", "python-docx": "docx", "Pillow": "PIL",
            "PyYAML": "yaml", "markdown-it-py": "markdown_it"}
 FEATURES = {
-    "查重": ["jieba"], "强调检查": ["markdown-it-py"], "新建与属性": ["PyYAML"],
+    "查重": ["jieba"], "强调检查": ["markdown-it-py"], "新建与属性": ["PyYAML"], "收录清单": ["PyYAML"],
     "PDF 文本": ["pypdf"], "PDF 图像": ["pymupdf", "Pillow", "numpy"],
     "课件": ["python-pptx"], "Word": ["python-docx"],
 }

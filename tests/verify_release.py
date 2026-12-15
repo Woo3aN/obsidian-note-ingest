@@ -15,7 +15,7 @@ FILES = set("""SKILL.md README.md CHANGELOG.md LICENSE requirements.txt
 references/coverage.md references/extraction.md references/figures.md references/katex_commands.json
 references/note-format.md references/pitfalls.md references/symbol_map.json
 references/transcripts.md references/vault-profile.md
-scripts/ingest.py scripts/doctor.py scripts/extract.py scripts/flatten_callouts.py scripts/gen_katex_allowlist.py
+scripts/_common.py scripts/ingest.py scripts/doctor.py scripts/extract.py scripts/flatten_callouts.py scripts/gen_katex_allowlist.py
 scripts/obsidian_lint.py scripts/pdf_layout.py scripts/pdf_panels.py scripts/pdfdiff.py
 scripts/pptx_deep.py scripts/renderpages.py scripts/vaultio.py
 tests/test_ingest.py tests/smoke.py tests/test_reliability.py tests/verify_release.py""".split())

@@ -65,7 +65,7 @@ def scan_names_arrays(text: str):
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="从本地 KaTeX 源码生成宏和环境清单")
     ap.add_argument("--out", help="输出 JSON 路径（默认打印到 stdout）")
     ap.add_argument("--katex-src", help="katex/src 目录（默认自动查找，或用环境变量 KATEX_SRC）")
     args = ap.parse_args()

@@ -26,6 +26,7 @@ obsidian_lint.py — Obsidian 笔记语法体检。
 
 from __future__ import annotations
 
+from _common import Fence
 import argparse
 import json
 import os
@@ -51,7 +52,6 @@ KNOWN_CALLOUTS = {
     "definition", "theorem", "lemma", "corollary", "proposition", "axiom",
     "proof", "derivation", "formula", "idea", "insight", "seealso", "reference",
 }
-FENCE_RE = re.compile(r"^\s*(```|~~~)(.*)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 ANCHOR_LINK_RE = re.compile(r"\[\[#([^\]|]+)(?:\|[^\]]*)?\]\]")
 CALLOUT_RE = re.compile(r"^\s*>\s*\[!([A-Za-z-]+)\][+-]?")
@@ -108,19 +108,8 @@ def load_math_allowlist() -> tuple[set[str], set[str]]:
 
 def blank_code_fences(lines: list[str]) -> list[str]:
     """把代码围栏内的内容换成空行（保留行数，行号不漂）。"""
-    out: list[str] = []
-    in_code, fence = False, ""
-    for line in lines:
-        m = FENCE_RE.match(line)
-        if m:
-            if not in_code:
-                in_code, fence = True, m.group(1)
-            elif m.group(1) == fence:
-                in_code = False
-            out.append("")
-            continue
-        out.append("" if in_code else line)
-    return out
+    fence = Fence()
+    return ["" if fence.skip(line, i) else line for i, line in enumerate(lines)]
 
 
 def find_math_spans(text: str) -> list[tuple[int, str]]:
@@ -271,9 +260,7 @@ def lint_text(text: str, report: Report) -> dict:
     headings: list[tuple[int, int, str]] = []  # (line_no, level, title)
     quoted_titles: set[str] = set()            # 只写在 callout 里的标题
     plain_titles: set[str] = set()             # 正文里的标题
-    in_code = False
-    fence_line = -1
-    fence_char = ""
+    fence = Fence()
     tables: list[list[tuple[int, int]]] = []  # 每个表格的 (行号, 列数)
     cur_table: list[tuple[int, int]] = []
     co_lines: list[tuple[int, str]] = []  # (行号, callout 类型小写)
@@ -284,15 +271,7 @@ def lint_text(text: str, report: Report) -> dict:
         bare = QUOTE_PREFIX_RE.sub("", line)
         in_quote = bare != line
 
-        m = FENCE_RE.match(line)
-        if m:
-            if not in_code:
-                in_code, fence_line, fence_char = True, i, m.group(1)
-            elif m.group(1) == fence_char:
-                in_code = False
-                fence_line = -1
-            continue
-        if in_code:
+        if fence.skip(line, i):
             continue
 
         h = HEADING_RE.match(bare)
@@ -329,8 +308,8 @@ def lint_text(text: str, report: Report) -> dict:
             report.info(i, "行尾有多余空格")
     if cur_table:
         tables.append(cur_table)
-    if in_code:
-        report.err(fence_line, f"代码块围栏 '{fence_char}' 未闭合（从第 {fence_line} 行开始）")
+    if fence.marker:
+        report.err(fence.start, f"代码块围栏 '{fence.marker}' 未闭合（从第 {fence.start} 行开始）")
 
     # --- frontmatter
     if lines and lines[0].strip() == "---":

@@ -35,6 +35,7 @@ U+F0xx 私有区（pypdf 抽出来是一片空白或乱码）。普通提取必�
 - 重建结果里的 `\\frac{}{}`、`_{}`、`^{}` 是结构还原，仍要自己判断物理含义，
   尤其是分式的分子分母归属、θ 的定义、坐标系朝向。
 """
+from _common import parse_pages
 import argparse
 import atexit
 import json
@@ -348,24 +349,14 @@ def main():
     ap.add_argument("--extract", metavar="DIR", help="把 --figs 指到的页的插图导出到目录")
     ap.add_argument("--dpi", type=int, default=175)
     a = ap.parse_args()
-
-    def parse(s):
-        out = []
-        for part in s.replace(" ", "").split(","):
-            if not part:
-                continue
-            if "-" in part:
-                lo, hi = part.split("-")
-                out += list(range(int(lo), int(hi) + 1))
-            else:
-                out.append(int(part))
-        return out
+    if a.dpi <= 0:
+        ap.error("--dpi 必须为正整数")
 
     doc = pymupdf.open(a.pdf)
     atexit.register(doc.close)   # 进程退出时释放句柄（Windows 上不释放会挡住删除/覆盖该 PDF）
 
     if a.pages:
-        for p in parse(a.pages):
+        for p in parse_pages(a.pages, len(doc)):
             print(f"########## 第 {p} 页 ##########")
             print(geom(doc[p - 1]) if a.geom else rebuild(doc[p - 1]))
             print()
@@ -375,7 +366,7 @@ def main():
         outdir = a.extract
         if outdir:
             os.makedirs(outdir, exist_ok=True)
-        for p in parse(a.figs):
+        for p in parse_pages(a.figs, len(doc)):
             r = regs.get(p - 1)
             if not r:
                 print(f"p{p:03d}  无插图笔画")

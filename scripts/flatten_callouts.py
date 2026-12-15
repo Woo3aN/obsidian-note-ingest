@@ -1,40 +1,13 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""flatten_callouts.py — 把笔记里过量的色块降级为正文（给笔记"减肥"）。
+"""把指定的 Obsidian 提示块转为正文。先 --list 选行，再 --dry-run 核对。
 
-为什么需要它
-------------
-色块套多了会满页彩色、重点反而不成重点。
-保留原则见 references/note-format.md 第五节：**只有「编号定义 / 定理 / 易错点 / 口诀」才套 callout**，
-例题、推导、普通说明、旁注一律走正文。全文健康密度是**每 20–25 行一个色块**。
-
-`obsidian_lint.py` 会报「色块过密」「小节『X』有 N 个色块」，本脚本就是它的执行手。
-
-用法
-----
-    # 先看看有哪些色块（行号 + 类型 + 标题 + 所在小节），挑目标
-    python flatten_callouts.py <笔记> --list
-
-    # 整类降级（最常用）：example 与 note 本来就该是正文
-    python flatten_callouts.py <笔记> --kinds example,note --dry-run
-    python flatten_callouts.py <笔记> --kinds example,note
-
-    # 按行号精确降级（行号取自 --list 或 lint 报告，指原始文件的行号）
-    python flatten_callouts.py <笔记> --lines 74,240,260
-
-    # 连标题一起去掉（适合「简记法」「关系」「要点理解」这类无信息量的标题）
-    python flatten_callouts.py <笔记> --lines 758 --plain
-
-标题处理规则
-------------
-    · 有实质标题            → 转成 **标题**
-    · 首行是一整句话（含句号 / 超 30 字）→ 它其实是正文，不加粗
-    · --plain               → 一律连标题去掉，内容直接落成正文
-
-落盘前会自动备份到库内 `.obsidian-note-backups/`。
+默认保留标题。--plain 删除首行标题及其文字，只保留块内正文。
+详细用法见 SKILL.md §3.6。
 """
 from __future__ import annotations
 
+from _common import Fence
 import argparse
 import re
 import sys
@@ -63,7 +36,7 @@ def flatten_block(lines: list[str], i: int, plain: bool) -> tuple[list[str], int
     m = CO_RE.match(lines[i])
     title = m.group(3).strip()
     j, body = i + 1, []
-    while j < len(lines) and lines[j].startswith(">"):
+    while j < len(lines) and lines[j].startswith(">") and not CO_RE.match(lines[j]):
         body.append(re.sub(r"^>\s?", "", lines[j]))
         j += 1
     while body and not body[0].strip():
@@ -119,13 +92,15 @@ def main() -> int:
     text = decoded(before)
     lines = text.split("\n")
 
+    fence = Fence()
+    visible = ["" if fence.skip(line, i) else line for i, line in enumerate(lines)]
     if args.list:
-        return cmd_list(lines)
+        return cmd_list(visible)
 
     targets: set[int] = set()
     if args.kinds:
         kinds = {k.strip().lower() for k in args.kinds.split(",") if k.strip()}
-        for i, l in enumerate(lines):
+        for i, l in enumerate(visible):
             m = CO_RE.match(l)
             if m and m.group(1).lower() in kinds:
                 targets.add(i)
@@ -135,7 +110,7 @@ def main() -> int:
             if not s:
                 continue
             i = int(s) - 1
-            ok = 0 <= i < len(lines) and CO_RE.match(lines[i])
+            ok = 0 <= i < len(lines) and CO_RE.match(visible[i])
             if not ok:
                 print(f"[错误] 第 {s} 行不是 callout 起始行："
                       f"{(lines[i] if 0 <= i < len(lines) else '(越界)')!r}", file=sys.stderr)

@@ -33,6 +33,7 @@ vaultio.py — Obsidian vault 的安全读写层。
 
 from __future__ import annotations
 
+from _common import Fence
 import argparse
 import datetime as dt
 import difflib
@@ -305,7 +306,6 @@ def which_vault_for(path: Path) -> Path:
 
 # ---------------------------------------------------------------- 标题解析
 
-FENCE = re.compile(r"^\s*(```|~~~)")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 # 「占位 / 预告」类色块：块内往往列满了还没写的术语，算进正文会让查重虚高
 # 普通 info 块也会包含定义，只有标题明确表示导航或未完成时才排除块内正文。
@@ -320,12 +320,9 @@ LINK_SECTION = re.compile(r"^#{1,6}\s*相关链接\s*$")
 def parse_headings(text: str) -> list[dict]:
     """解析标题，跳过代码块内的 # 。返回 [{line, level, title, raw}]。line 从 0 开始。"""
     heads: list[dict] = []
-    in_code = False
+    fence = Fence()
     for i, line in enumerate(text.splitlines()):
-        if FENCE.match(line):
-            in_code = not in_code
-            continue
-        if in_code:
+        if fence.skip(line, i):
             continue
         m = HEADING.match(line)
         if m:
@@ -352,19 +349,13 @@ def section_bounds(text: str, target: str, mode: str = "end-of-section") -> tupl
     if not heads:
         return None
 
-    idx = None
-    for i, h in enumerate(heads):
-        if h["raw"].strip() == target.strip() or h["title"] == target.strip():
-            idx = i
-            break
-    if idx is None:  # 退化为子串匹配
-        for i, h in enumerate(heads):
-            if target.strip() and target.strip() in h["title"]:
-                idx = i
-                break
-    if idx is None:
+    candidates = [i for i, h in enumerate(heads)
+                  if target.strip() in (h["raw"].strip(), h["title"])]
+    if len(candidates) > 1:
+        raise ValueError("锚点不唯一，请使用含井号的完整标题，或改用 patch")
+    if not candidates:
         return None
-
+    idx = candidates[0]
     cur = heads[idx]
     if mode == "after-heading":
         return (cur["line"] + 1, cur["line"] + 1)
@@ -1078,14 +1069,11 @@ def cmd_insert(args) -> int:
         print("[错误] 插入内容为空", file=sys.stderr)
         return 1
     text = decoded(before)
-    # 锚点唯一性：与 replace 保持一致，别静默插到「第一个」同名标题下面去
-    anchor_hits = [l for l in text.splitlines() if l.strip() == args.anchor.strip()]
-    if len(anchor_hits) > 1:
-        print(f"[错误] 锚点行不唯一（{len(anchor_hits)} 处），请给出更完整的行内容: {args.anchor}",
-              file=sys.stderr)
-        print("       笔记未改动。先修掉重名标题，或换一个唯一的锚点。", file=sys.stderr)
+    try:
+        bounds = section_bounds(text, args.anchor, args.at)
+    except ValueError as exc:
+        print(f"[错误] {exc}", file=sys.stderr)
         return 1
-    bounds = section_bounds(text, args.anchor, args.at)
     if not bounds:
         print(f"[错误] 在笔记里找不到锚点标题: {args.anchor}", file=sys.stderr)
         print("\n可用的锚点：")
@@ -1145,9 +1133,11 @@ def cmd_replace(args) -> int:
     text = decoded(before)
     lines = text.splitlines()
 
+    fence = Fence()
+    protected = {i for i, line in enumerate(lines) if fence.skip(line, i)}
     # 1) 起始行：整行精确匹配
     if args.anchor:
-        hits = [i for i, l in enumerate(lines) if l.strip() == args.anchor.strip()]
+        hits = [i for i, l in enumerate(lines) if i not in protected and l.strip() == args.anchor.strip()]
         if not hits:
             print(f"[错误] 找不到起始行: {args.anchor}", file=sys.stderr)
             return 1
@@ -1162,7 +1152,7 @@ def cmd_replace(args) -> int:
 
     # 2) 结束行（含该行）
     if args.until:
-        tail = [i for i in range(start, len(lines)) if args.until.strip() in lines[i]]
+        tail = [i for i in range(start, len(lines)) if i not in protected and args.until.strip() in lines[i]]
         if not tail:
             print(f"[错误] 找不到结束标记: {args.until}", file=sys.stderr)
             return 1
@@ -1173,7 +1163,7 @@ def cmd_replace(args) -> int:
         end = len(lines) - 1
         for i in range(start + 1, len(lines)):
             mm = HEADING.match(lines[i])
-            if mm and len(mm.group(1)) <= lvl:
+            if i not in protected and mm and len(mm.group(1)) <= lvl:
                 end = i - 1
                 break
         while end > start and not lines[end].strip():
@@ -1517,6 +1507,16 @@ def cmd_restore(args) -> int:
     return 0
 
 
+def add_write_options(parser, *, manifest, diff):
+    parser.add_argument("--dry-run", action="store_true", help="只预览，不写入")
+    parser.add_argument("--expect-sha256", help="预览返回的原始字节摘要或 absent")
+    if manifest:
+        parser.add_argument("--manifest", type=Path, help="写入前检查覆盖，成功后记录来源")
+    if diff:
+        parser.add_argument("--diff", action=argparse.BooleanOptionalAction,
+                            default=True, help="写入后显示变更，预览始终显示")
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="Obsidian vault 安全读写")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1547,9 +1547,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--body-file")
     p.add_argument("--force", action="store_true",
                    help="笔记已存在时覆盖它（默认拒绝，不覆盖）")
-    p.add_argument("--dry-run", action="store_true", help="只说明会建在哪，不写入")
-    p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
-    p.add_argument("--manifest", type=Path, help="收录清单，写入前检查覆盖，成功后记录来源")
+    add_write_options(p, manifest=True, diff=False)
     p.set_defaults(func=cmd_new)
 
     p = sub.add_parser("check", help="写入前查重：比对待写内容与笔记已有内容")
@@ -1565,31 +1563,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--content-file", required=True)
     p.add_argument("--at", choices=["end-of-section", "after-heading"], default="end-of-section")
     p.add_argument("--allow-duplicate", action="store_true")
-    p.add_argument("--dry-run", action="store_true", help="只打印变更预览，不写入")
-    p.add_argument("--diff", action="store_true", default=True)
-    p.add_argument("--no-diff", dest="diff", action="store_false", help="不打印变更预览")
-    p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
-    p.add_argument("--manifest", type=Path, help="收录清单，写入前检查覆盖，成功后记录来源")
+    add_write_options(p, manifest=True, diff=True)
     p.set_defaults(func=cmd_insert)
 
     p = sub.add_parser("append", help="追加到末尾")
     p.add_argument("note")
     p.add_argument("--content-file", required=True)
-    p.add_argument("--dry-run", action="store_true", help="只打印变更预览，不写入")
-    p.add_argument("--diff", action="store_true", default=True)
-    p.add_argument("--no-diff", dest="diff", action="store_false", help="不打印变更预览")
-    p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
-    p.add_argument("--manifest", type=Path, help="收录清单，写入前检查覆盖，成功后记录来源")
+    add_write_options(p, manifest=True, diff=True)
     p.set_defaults(func=cmd_append)
 
     p = sub.add_parser("patch", help="一次落盘多处改动（任一原文不唯一命中则整批不写）")
     p.add_argument("note")
     p.add_argument("--edits-file", required=True,
                    help="改动清单；每处用 '<<<<<<< OLD / ======= / >>>>>>> NEW' 三行隔开")
-    p.add_argument("--dry-run", action="store_true", help="只打印变更预览，不写入")
-    p.add_argument("--no-diff", dest="diff", action="store_false", help="不打印变更预览")
-    p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
-    p.add_argument("--manifest", type=Path, help="收录清单，写入前检查覆盖，成功后记录来源")
+    add_write_options(p, manifest=True, diff=True)
     p.set_defaults(func=cmd_patch)
 
     p = sub.add_parser("replace", help="替换一个内容块")
@@ -1597,10 +1584,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--anchor", help="起始行（整行精确匹配）；省略则从文件开头起")
     p.add_argument("--until", help="结束标记（子串匹配，该行一并替换）；省略则到下一个同级/更高级标题前")
     p.add_argument("--content-file", required=True)
-    p.add_argument("--dry-run", action="store_true", help="只打印变更预览，不写入")
-    p.add_argument("--diff", action="store_true", default=True)
-    p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
-    p.add_argument("--manifest", type=Path, help="收录清单，写入前检查覆盖，成功后记录来源")
+    add_write_options(p, manifest=True, diff=True)
     p.set_defaults(func=cmd_replace)
 
     p = sub.add_parser("toc", help="重建目录区（默认沿用现有排版；认不出就拒绝）")
@@ -1609,8 +1593,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--group-by", choices=["auto", "0", "1", "2"], default="auto",
                    help="auto=沿用现有排版；0=平表；1=按 H1 分组；2=按 H2 分组")
     p.add_argument("--exclude", help="标题正则，命中的分组/条目不进目录（如 '参考资料|相关链接'）")
-    p.add_argument("--dry-run", action="store_true", help="只打印变更预览，不写入")
-    p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
+    add_write_options(p, manifest=False, diff=False)
     p.set_defaults(func=cmd_toc)
 
     p = sub.add_parser("backup", help="手动备份")
@@ -1627,8 +1610,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("restore", help="从备份恢复")
     p.add_argument("note")
     p.add_argument("--stamp")
-    p.add_argument("--dry-run", action="store_true", help="只说明会恢复哪一份，不写入")
-    p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
+    add_write_options(p, manifest=False, diff=False)
     p.set_defaults(func=cmd_restore)
     return ap
 

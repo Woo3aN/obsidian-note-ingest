@@ -182,16 +182,16 @@ def _write(path, text):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="提取 PPTX 表格、公式、形状文本及图片")
     ap.add_argument("pptx")
     ap.add_argument("outdir")
     ap.add_argument("--tag", default="ppt")
     a = ap.parse_args()
 
     os.makedirs(a.outdir, exist_ok=True)
-    z = zipfile.ZipFile(a.pptx)
-    dump_tables(z, os.path.join(a.outdir, f"{a.tag}_tables.md"))
-    dump_formulas(z, os.path.join(a.outdir, f"{a.tag}_formulas.md"))
+    with zipfile.ZipFile(a.pptx) as z:
+        dump_tables(z, os.path.join(a.outdir, f"{a.tag}_tables.md"))
+        dump_formulas(z, os.path.join(a.outdir, f"{a.tag}_formulas.md"))
     dump_shapes(a.pptx, os.path.join(a.outdir, f"{a.tag}_shapes.md"))
     dump_pics(a.pptx, os.path.join(a.outdir, "img"), a.tag)
 

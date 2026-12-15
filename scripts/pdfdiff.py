@@ -18,6 +18,7 @@
 """
 from __future__ import annotations
 
+from _common import protect_inputs
 import argparse
 import difflib
 import re
@@ -83,6 +84,7 @@ def main() -> int:
         if not p.is_file():
             sys.exit(f"[错误] 找不到文件: {p}")
 
+    protect_inputs(args.out, a_path, b_path)
     A, B = page_texts(a_path), page_texts(b_path)
     lines: list[str] = []
     add = lines.append
@@ -137,7 +139,7 @@ def main() -> int:
     text = "\n".join(lines)
     print(text)
     if args.out:
-        Path(args.out).write_text(text + "\n", encoding="utf-8", newline="\n")
+        Path(args.out).expanduser().write_text(text + "\n", encoding="utf-8", newline="\n")
         print(f"\n[完成] 已写入 {args.out}", file=sys.stderr)
     return 0
 

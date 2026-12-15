@@ -27,6 +27,7 @@ extract.py — 把各类学习材料统一提取成结构化 Markdown，供后�
 
 from __future__ import annotations
 
+from _common import protect_inputs
 import argparse
 import re
 import sys
@@ -502,7 +503,8 @@ def main() -> int:
             return 3
 
     path = Path(args.path).expanduser().resolve()
-    if not path.exists():
+    protect_inputs(args.out, path)
+    if not path.is_file():
         print(f"[错误] 文件不存在: {path}", file=sys.stderr)
         return 2
 
@@ -581,7 +583,7 @@ def main() -> int:
     result = "\n".join(header) + "\n\n" + body + "\n"
 
     if args.out:
-        out = Path(args.out)
+        out = Path(args.out).expanduser()
         # 父目录不存在时自动建 —— 否则 write_text 直接 FileNotFoundError 抛栈，
         # 而 extract 的手写临时稿常放在新建的子目录里（2026-10-11 踩）
         if out.parent and not out.parent.exists():

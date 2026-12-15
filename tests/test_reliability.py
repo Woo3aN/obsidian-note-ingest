@@ -167,6 +167,48 @@ class Reliability(unittest.TestCase):
         self.cli("restore", p)
         self.assertEqual(p.read_bytes(), raw)
 
+    def test_input_protection(self):
+        self.cli(self.note, "--out", self.note, script="extract", expect=1)
+        self.cli(self.note, self.draft, "--out", self.draft, script="pdfdiff", expect=1)
+        self.assertEqual(self.note.read_bytes(), self.original)
+        self.assertEqual(self.draft.read_bytes(), b"## B\n\nbody")
+
+    def test_page_ranges(self):
+        from _common import parse_pages
+        self.assertEqual(parse_pages("[3-1, 2, 4]", 4), [1, 2, 3, 4])
+        with self.assertRaises(SystemExit):
+            parse_pages("x", 5)
+
+    def test_nested_fences_and_anchors(self):
+        fences = "~~~~md\n~~~\n## Sample\n> [!note] Hidden\n~~~\n~~~~\n"
+        text = "## Start\n" + fences + "## Actual\nhello\n"
+        self.note.write_bytes(text.encode())
+        self.assertNotIn("Sample", self.cli("outline", self.note))
+        self.assertNotIn("Hidden", self.cli(self.note, "--list", script="flatten_callouts"))
+        self.cli(self.note, script="obsidian_lint")
+        self.cli("insert", self.note, "--anchor", "Act", "--content-file", self.draft, expect=1)
+        self.cli("replace", self.note, "--anchor", "## Sample", "--content-file", self.draft, expect=1)
+        self.assertEqual(self.note.read_bytes(), text.encode())
+        self.cli("replace", self.note, "--anchor", "## Start", "--content-file", self.draft, "--no-diff")
+        self.assertNotIn("## Sample", self.note.read_text())
+        self.assertIn("## Actual", self.note.read_text())
+
+    def test_adjacent_callouts(self):
+        self.note.write_bytes(b"> [!note] A\n> Keep\n> [!tip] B\n> Next\n")
+        self.cli(self.note, "--kinds", "note", script="flatten_callouts")
+        self.assertIn(b"> [!tip] B\n> Next", self.note.read_bytes())
+
+    def test_pdf_cli_ranges(self):
+        import pymupdf
+        pdf = self.root / "example.pdf"
+        with pymupdf.open() as doc:
+            doc.new_page()
+            doc.save(pdf)
+        for name, flag in (("pdf_layout", "--pages"), ("pdf_panels", "--probe"), ("renderpages", "--pages")):
+            extra = ["--out", self.root] if name == "renderpages" else []
+            self.cli(pdf, flag, "[1, 1]", *extra, script=name)
+            self.cli(pdf, flag, "0", *extra, script=name, expect=1)
+
     def test_doctor(self):
         for bare, code in [(False, 0), (True, 2)]:
             report = self.cli("--json", script="doctor", bare=bare, expect=code)

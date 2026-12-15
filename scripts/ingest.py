@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from _common import Fence
 from collections import Counter
 from datetime import datetime, timezone
 import hashlib
@@ -118,14 +119,15 @@ def load_manifest(path, note):
 
 def sections(text):
     """保留公式和代码，排除元数据、注释、预告、标题及相关链接。"""
-    from vaultio import parse_headings, frontmatter_span, PLACEHOLDER_CALLOUT, LINK_SECTION, FENCE
+    from vaultio import parse_headings, frontmatter_span, PLACEHOLDER_CALLOUT, LINK_SECTION
     lines = text.splitlines()[frontmatter_span(text)[1]:]
     text = re.sub(r"<!--.*?(?:-->|\Z)", "", "\n".join(lines), flags=re.S)
     heads = {h["line"]: h for h in parse_headings(text)}
     result = {}
     active = []
     skip_level = None
-    placeholder = fenced = False
+    placeholder = False
+    fence = Fence()
     for i, line in enumerate(text.splitlines()):
         if i in heads:
             h = heads[i]
@@ -141,10 +143,9 @@ def sections(text):
             continue
         if skip_level:
             continue
-        if FENCE.match(line):
-            fenced = not fenced
+        if fence.boundary(line, i):
             continue
-        if not fenced:
+        if not fence.marker:
             if re.match(r"^\s*>\s*\[!", line):
                 placeholder = bool(PLACEHOLDER_CALLOUT.match(line))
                 continue

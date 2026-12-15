@@ -25,10 +25,10 @@
 
 依赖 pymupdf（skill 的 venv 里已有）。
 """
+from _common import parse_pages
 import argparse
 import atexit
 import os
-import re
 import sys
 
 try:  # Windows 控制台默认 cp936，中文输出会乱码
@@ -49,44 +49,6 @@ except ImportError:  # pragma: no cover
 EMPTY_TEXT_CHARS = 20
 
 
-def parse_pages(spec, total):
-    """'1,5,7-9' → [1,5,7,8,9]；越界页会被丢弃并提示。
-
-    容忍从 `extract.py --stats` 直接复制过来的形式，带方括号也认
-    （它打印的是 Python 列表：`疑似扫描页=[4, 26, 54, 80]`）。
-    """
-    spec = spec.strip().strip("[](){}")          # 去掉整体方括号
-    out = []
-    for part in spec.split(","):
-        part = part.strip().strip("[](){}")      # 也去掉每个片段上残留的括号
-        if not part:
-            continue
-        m = re.fullmatch(r"(\d+)\s*-\s*(\d+)", part)
-        if m:
-            a, b = int(m.group(1)), int(m.group(2))
-            if a > b:
-                a, b = b, a
-            out.extend(range(a, b + 1))
-        elif part.isdigit():
-            out.append(int(part))
-        else:
-            sys.exit(f"[错误] 无法解析页码片段: {part!r}（可用形式：3-23 / 1,5,7-9 / [1, 5, 7]）")
-    seen, uniq = set(), []
-    for p in out:
-        if p not in seen:
-            seen.add(p)
-            uniq.append(p)
-    if not uniq:
-        sys.exit("[错误] --pages 解析后为空")
-    bad = [p for p in uniq if p < 1 or p > total]
-    if bad:
-        print(f"[警告] 超出范围（共 {total} 页），已忽略: {bad}", file=sys.stderr)
-        uniq = [p for p in uniq if 1 <= p <= total]
-    if not uniq:
-        sys.exit("[错误] 没有合法页码")
-    return uniq
-
-
 def main():
     ap = argparse.ArgumentParser(
         description="把 PDF 页面渲染成 PNG，供逐页看图核对",
@@ -96,10 +58,12 @@ def main():
     ap.add_argument("--pages", help="页码范围，如 3-23 / 1,5,7-9；省略则整本")
     ap.add_argument("--out", help="输出目录（--list 时不需要）")
     ap.add_argument("--dpi", type=int, default=120,
-                    help="渲染分辨率，默认 120；公式密集可提到 140（默认: %(default)s)")
+                    help="渲染分辨率，默认 %(default)s，公式密集时可调高")
     ap.add_argument("--list", action="store_true",
                     help="只体检：列出每页有无文本层，不渲染")
     args = ap.parse_args()
+    if args.dpi <= 0:
+        ap.error("--dpi 必须为正整数")
 
     if not os.path.isfile(args.pdf):
         sys.exit(f"[错误] 找不到文件: {args.pdf}")
