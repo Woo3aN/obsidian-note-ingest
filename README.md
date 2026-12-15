@@ -1,145 +1,120 @@
 # obsidian-note-ingest
 
-> 从 Git 标签确认发行版本。安装后用 `python scripts/doctor.py` 核对安装包版本与功能依赖。
-> 查重可用 `check --json`，先看 `requires_review`，再依据正文覆盖率核对增量。
-> 修改旧文前先预览，确认后带上预览输出的 `--expect-sha256`。完整示例见 SKILL.md。
-> 安装时保留个人档案。公开仓库仅提供模板，请勿提交私人库路径。
+把课件、讲义、课堂转写和字幕整理成 Obsidian 课程笔记。Agent 负责阅读材料、组织知识点和判断增量，Python 脚本负责提取、查重、写入和校验。也可以单独使用命令行工具。
 
-**把课件、录音稿、讲义整理成能直接读的 Obsidian 笔记。**
+[下载最新稳定版](https://github.com/Woo3aN/obsidian-note-ingest/releases/latest) · [更新记录](CHANGELOG.md) · [Agent 工作流](SKILL.md) · [故障排查](references/pitfalls.md)
 
-一个面向 Obsidian 用户的 AI Agent skill：喂给它 PPTX / PDF / DOCX / 字幕稿 / 截图，
-它提取内容、查重、剔除废话、按你的笔记风格成篇、写进你的 vault —— **全程先备份、可回滚**。
-
-> **不绑定任何 Agent 框架。** 核心工具链（`scripts/*.py`）是**独立可用的命令行脚本**，
-> 既能被 Claude Code / Codex / WorkBuddy / Trae 等任何能跑命令的 Agent 直接调用，
-> 也能由你在终端里手动跑。`SKILL.md` 只描述「做什么」，不写死具体工具名，
-> 因此换 harness 无需改动。
-
----
-
-## 它解决什么问题
-
-| 痛点 | 做法 |
-|------|------|
-| PPTX 里的**表格和公式抽不出来** | `pptx_deep.py` 直接解析 `slideN.xml`，绕开 `AlternateContent` 拿到表格，解析 OMML 拿到公式 |
-| 老课件公式是 **OLE 对象**，抽出来一片空白 | 从 PDF 文本层按**坐标几何**重建分式 / 上下标 / 矢量（`pdf_layout.py`） |
-| 公式型 PDF 提取出来**完全散架** | `renderpages.py` 渲染成图让模型看，或以版面几何重建 |
-| 课件插图**裁不干净**（切到文字、留一堆白边） | `pdf_panels.py` 按纯色面板找边界 |
-| 整理完发现**内容早就有了** / 灌了一堆重复 | `vaultio.py check` 查重；**同一材料出了新版会判成「版本修订」，不会当成重复丢掉** |
-| 材料出了**答案版 / 修订版**，不知道该改哪 | `pdfdiff.py` 逐页比对，直接给出变了的那几页 |
-| 改笔记时**误删、行尾被改、callout 被截断** | 写入一律走 `vaultio.py`（强制 LF、自动备份、`--dry-run`）；散落改动用 `patch` 一次落盘 |
-| 笔记写完**满页彩色块，重点反而没了** | `obsidian_lint.py` 量化色块密度 + `flatten_callouts.py` 一键降级 |
-
-`references/` 里是各环节的细节文档，另附几十条实战踩坑记录。
-
----
+> **第一次使用**建议先在测试库中试写。原始材料只读。修改已有笔记前先预览，脚本会在实际改写前备份。新建笔记没有旧版本可恢复。
 
 ## 快速开始
 
-### 1. 安装依赖
+### 1. 安装 Skill
 
-```bash
-PY="<你的 Python 解释器>"          # 建议 3.10+
-$PY -m pip install -r requirements.txt
+任选一种方式。需要直接使用命令行工具时，解压发布包即可。
+
+| 方式 | 操作 |
+|---|---|
+| [GitHub Release](https://github.com/Woo3aN/obsidian-note-ingest/releases/latest) | 下载附件 `obsidian-note-ingest-<版本>.zip`，将解压出的完整目录放到 Agent 的技能目录 |
+| Skills CLI | `npx skills add Woo3aN/obsidian-note-ingest`，用户级安装加 `-g` |
+| Git | 在目标父目录运行 `git clone https://github.com/Woo3aN/obsidian-note-ingest.git`，默认获取主分支 |
+
+例如，WorkBuddy 用户可以将目录放在 `~/.workbuddy/skills/obsidian-note-ingest/`，Claude Code 用户可以放在 `~/.claude/skills/obsidian-note-ingest/`。其他环境按各自的技能目录约定安装。确保目录内能直接看到 `SKILL.md` 和 `scripts/`。
+
+### 2. 安装依赖并检查环境
+
+进入包含 `requirements.txt` 的目录，使用 **Python 3.10 或更高版本**。以下命令可在 PowerShell 或 Bash 运行。若 Agent 使用托管环境，请使用同一解释器替换 `python`。
+
+```sh
+python -m pip install -r requirements.txt
+python scripts/doctor.py
+python scripts/vaultio.py vaults
 ```
 
-### 2. 一键安装 skill
+`doctor.py` 显示安装版本和各项功能状态。退出码 0 表示全部可用，1 表示部分功能降级，2 表示存在不可用功能。通过 `--json` 获取机器可读结果。
 
-**方式 A —— skills CLI（推荐）**，支持 Claude Code / Codex / Cursor / Copilot / Gemini CLI 等 70+ 环境：
+`vaults` 从 Obsidian 配置中寻找笔记库。若使用便携版，可将 `OBSIDIAN_CONFIG_DIR` 设为包含 `obsidian.json` 的目录。
 
-```bash
-npx skills add Woo3aN/obsidian-note-ingest          # 装到当前项目
-npx skills add Woo3aN/obsidian-note-ingest -g       # 装到用户级（所有项目可用）
-npx skills add Woo3aN/obsidian-note-ingest --list   # 只看仓库里有哪些 skill，不安装
+| 环境 | 设置示例 |
+|---|---|
+| Windows PowerShell | `$env:OBSIDIAN_CONFIG_DIR = "D:\ObsidianConfig"` |
+| macOS / Linux | `export OBSIDIAN_CONFIG_DIR="$HOME/obsidian-config"` |
+
+### 3. 让 Agent 整理第一份材料
+
+附上材料，指出目标笔记和允许的改动范围。例如：
+
+> 把这份课件和课堂转写整理进「离散数学」笔记。保留证明和易错点，先检查已有内容。需要修改原文时，先给我看差异。
+
+库名、课程和写作偏好可以记录在本地的 [库档案](references/vault-profile.md) 中。仓库只提供模板。**升级前备份个人档案和自定义规则，升级后按需合并**，请勿把个人配置提交到公开仓库。
+
+## 选择提取工具
+
+| 材料 | 做法 |
+|---|---|
+| PPTX 课件 | 用 `extract.py` 提取正文，再用 `pptx_deep.py` 核对表格、图片和 OMML 公式 |
+| 旧版 PPT 或 OLE 公式 | 先转换为 PPTX 或 PDF，按[提取指南](references/extraction.md)核对原页 |
+| 公式密集的 PDF | 用 `pdf_layout.py` 重建版面，文本层异常时用 `renderpages.py` 渲染对照 |
+| 课件插图或截图 | 用 `pdf_panels.py` 定位 PDF 面板，独立截图交给具备视觉能力的模型阅读，详见[配图指南](references/figures.md) |
+| DOCX、TXT、SRT、VTT | 用 `extract.py` 提取，按[转写整理规则](references/transcripts.md)归并到知识点。音频需先转写 |
+| 同一 PDF 的两个版本 | 用 `pdfdiff.py` 定位改动页，再核对答案和公式 |
+
+## 手动操作示例
+
+以下命令假设当前目录是 Skill 根目录。请将材料和笔记路径替换为实际路径。保留原文件，将中间稿放在独立工作目录。
+
+### 提取和查重
+
+```sh
+python scripts/extract.py "第3章.pptx" --stats --out "提取稿.md"
+python scripts/pptx_deep.py "第3章.pptx" "课件详情"
+python scripts/vaultio.py outline "课程/离散数学.md"
 ```
 
-**方式 B —— openskills**：
+阅读提取稿和课件详情，按[笔记规范](references/note-format.md)整理成 `整理稿.md`，再进行检查。新增章节也需要查重。
 
-```bash
-npx openskills install Woo3aN/obsidian-note-ingest
-npx openskills sync
+```sh
+python scripts/obsidian_lint.py "整理稿.md"
+python scripts/vaultio.py check "课程/离散数学.md" --content-file "整理稿.md" --json
 ```
 
-**方式 C —— git clone**（不依赖任何 CLI）：
+先看 **`requires_review`**。为真时，先核对原文，尤其是纯公式、缺少关键词或分词降级的情况。`raw_coverage` 包含仅在标题、预告等位置出现的弱命中，`coverage` 只统计正文。以下退出码表示查重结果。
 
-```bash
-# 直接 clone 进 agent 的 skill 目录。目录名与 frontmatter 的 name 一致，别改名
-git clone --depth 1 https://github.com/Woo3aN/obsidian-note-ingest \
-  ~/.claude/skills/obsidian-note-ingest          # 其余 agent 换成对应目录
+| 退出码 | 判断 | 建议操作 |
+|---|---|---|
+| 0 | 目标不存在或正文覆盖率低于 50% | 检查目标、重复标题和复核标志 |
+| 11 | 正文覆盖率达到 50% 且低于 80% | 逐段核对，只补增量 |
+| 10 | 正文覆盖率达到 80%，近重复率低于 60% | 核对新条件、解法和口述补充 |
+| 13 | 正文覆盖率达到 80%，近重复率达到 60% | 可能是重复提交或修订版，先比对差异，无变化就跳过 |
 
-# 更新
-cd ~/.claude/skills/obsidian-note-ingest && git pull
+### 预览、写入和恢复
+
+下面的 `insert` 在已有小节末尾新增内容。请使用笔记中唯一的标题作为锚点。替换整节用 `replace`，多处修改用 `patch`，详见 [SKILL.md](SKILL.md)。
+
+```sh
+python scripts/vaultio.py insert "课程/离散数学.md" --anchor "## 集合" --content-file "整理稿.md" --dry-run
 ```
 
-多个 agent 共用一份：clone 到一处，再软链过去。
+确认差异后，将下方占位符替换为预览返回的摘要。若笔记在预览后发生变化，重新阅读并预览。
 
-```bash
-git clone --depth 1 https://github.com/Woo3aN/obsidian-note-ingest ~/dev/obsidian-note-ingest
-ln -s ~/dev/obsidian-note-ingest ~/.claude/skills/obsidian-note-ingest      # macOS / Linux
-# Windows 需开发者模式或管理员：mklink /D "%USERPROFILE%\.claude\skills\obsidian-note-ingest" "<clone 路径>"
+```sh
+python scripts/vaultio.py insert "课程/离散数学.md" --anchor "## 集合" --content-file "整理稿.md" --expect-sha256 "<预览摘要>"
+python scripts/obsidian_lint.py "课程/离散数学.md"
 ```
 
-| 框架 | skill 目录 |
-|------|------------|
-| Claude Code | `~/.claude/skills/` 或 `<项目>/.claude/skills/` |
-| Codex / Cursor / Copilot / Gemini CLI / Cline | `<项目>/.agents/skills/`（用户级见各自约定） |
-| WorkBuddy | `~/.workbuddy/skills/`（用户级）或 `<项目>/.workbuddy/skills/` |
-| 其他 CLI Agent | 没有约定目录时**不装也行**——把 `SKILL.md` 当文档喂给模型、命令让它直接跑即可 |
+要回滚时，先列出备份并预览指定版本。确认后将最后一条命令的 `--dry-run` 换成 `--expect-sha256 "<恢复预览摘要>"`，保留原时间戳。
 
-各框架的 skill 目录约定不同，但吃的是同一份 `SKILL.md` + `scripts/`。
-
-> **加载失败怎么办**：harness 严格校验 frontmatter、报「未知字段」时，
-> 删掉 `SKILL.md` 第 4 行 `description_en`（只用于展示，删掉不影响功能）；第 5 行 `agent_created` 同理。
-
-### 3. 确认你的 vault 能被发现
-
-```bash
-$PY scripts/vaultio.py vaults
+```sh
+python scripts/vaultio.py backups "课程/离散数学.md"
+python scripts/vaultio.py restore "课程/离散数学.md" --stamp "<备份时间戳>" --dry-run
 ```
 
-它读 Obsidian 自己的配置自动发现库，**不需要额外配置**：
-
-| 平台 | 配置位置 |
-|------|----------|
-| Windows | `%APPDATA%\obsidian\obsidian.json` |
-| macOS | `~/Library/Application Support/obsidian/obsidian.json` |
-| Linux | `~/.config/obsidian/obsidian.json` |
-
-能列出你的库就说明通了。然后照 `references/vault-profile.md` 把库清单记下来。
-
-### 4. 直接用命令行也很好用
-
-```bash
-# 提取任意材料成 Markdown
-$PY scripts/extract.py "第3章.pptx" --stats --out ch3.md
-
-# 课件 PDF 按面板裁插图
-$PY scripts/pdf_panels.py "第5章.pdf" --probe 2-12
-
-# 查重：这份整理稿和笔记里已有的内容重合多少
-$PY scripts/vaultio.py check "某课程/某课程.md" --content-file draft.md
-
-# 预览插入效果（不落盘）
-$PY scripts/vaultio.py replace "某课程/某课程.md" \
-    --anchor "### 某小节" --content-file draft.md --dry-run
-
-# 材料出了新版：指出哪几页变了（并给出可粘贴的页码列表）
-$PY scripts/pdfdiff.py "旧版.pdf" "新版.pdf"
-
-# 一处笔记要改很多地方：改动写进 edits.txt，一次落盘
-$PY scripts/vaultio.py patch "某课程/某课程.md" --edits-file edits.txt --dry-run
-
-# 体检一篇笔记
-$PY scripts/obsidian_lint.py "某课程/某课程.md"
-```
-
----
+脚本会在写入前复核原始字节。外部编辑器和同步服务不会遵守脚本锁，请尽量避免同时修改同一篇笔记。
 
 ## 目录结构
 
-`SKILL.md` 只放主干（约 400 行），细节按需从 `references/` 读取。
+以下为源码仓库中的主要文件。Release 附件省略 Git 配置和工作流。
 
-```
+```text
 obsidian-note-ingest/
 ├── SKILL.md               ★ 主干：硬规则 + 环境 + 七步工作流 + 任务导航
 ├── README.md              本文件：安装 / 换机 / 命令行用法
@@ -158,6 +133,7 @@ obsidian-note-ingest/
 │   ├── katex_commands.json KaTeX 支持的宏 / 环境白名单（lint 查公式用）
 │   └── symbol_map.json    Adobe Symbol 字体私有区码位表（公式重建用）
 ├── scripts/               独立命令行工具（核心能力都在这，可不依赖 Agent 直接跑）
+│   ├── doctor.py          依赖诊断和安装版本检查
 │   ├── vaultio.py         ★ 核心：库发现 / 定位 / 查重 / 插入替换 / 备份回滚
 │   ├── extract.py         材料统一提取（pptx / docx / pdf / srt / vtt / txt → Markdown）
 │   ├── pptx_deep.py       PPTX 深层提取：表格 + OMML 公式 + 形状 + 按页编号图片
@@ -169,64 +145,29 @@ obsidian-note-ingest/
 │   ├── flatten_callouts.py 色块降级收口
 │   └── gen_katex_allowlist.py 重新生成 katex_commands.json（KaTeX 升级后跑，需 Node）
 └── tests/
-    └── smoke.py           冒烟测试：临时目录里跑，不碰你的 vault
+    ├── smoke.py           冒烟测试
+    ├── test_reliability.py 查重、并发写入、回滚等回归测试
+    └── verify_release.py  校验发布包并在解压目录运行测试
 ```
 
-## 自检
+## 开发与验证
 
-```bash
-$PY tests/smoke.py      # 冒烟测试，全部在临时目录里跑，不碰你的 vault
+```sh
+python tests/smoke.py
+python tests/test_reliability.py
 ```
 
-`.github/workflows/ci.yml` 会在 **Linux + Windows** 上自动跑这套测试。
+测试使用临时目录。CI 在 Linux 和 Windows 上运行。发布流程会检查标签、版本元数据、更新日志和 ZIP 文件清单，再解压运行测试。
 
-## 换个系统要注意
+## 常见问题
 
-1. **`.ppt` 转换默认用 LibreOffice（跨平台）：**
+- **Agent 报未知字段**。查看报错中指明的字段，在本地副本中按该环境要求调整 `SKILL.md` 的元数据，保留名称和描述。
+- **旧版 PPT 无法提取**。安装 LibreOffice 后用 `soffice --headless --convert-to pptx --outdir "输出目录" "材料.ppt"` 转换。Windows 也可使用 PowerPoint，详见[提取指南](references/extraction.md)。
+- **重画的图显示方框**。选用已安装的中文字体，如 Microsoft YaHei、PingFang SC 或 Noto Sans CJK SC，并检查渲染结果。
+- **需要更新 Git 安装**。先备份本地改动，再在工作区干净时运行 `git pull --ff-only`，重新检查依赖和个人档案。
 
-   ```bash
-   soffice --headless --convert-to pptx --outdir "<输出目录>" "<材料>.ppt"
-   soffice --headless --convert-to pdf  --outdir "<输出目录>" "<材料>.ppt"
-   ```
+## 贡献与许可
 
-   Windows 装了 PowerPoint 可改走 COM（还原更准，命令见 `references/extraction.md` 路线 A3）。
+欢迎通过 [Issues](https://github.com/Woo3aN/obsidian-note-ingest/issues) 或 Pull Request 提交问题和改进。复现材料请使用脱敏示例。
 
-2. **重画的配图要显式指定中文字体**（在脚本顶部定成一个常量）：
-
-   | 平台 | 字体 |
-   |------|------|
-   | Windows | `Microsoft YaHei` |
-   | macOS | `PingFang SC` |
-   | Linux | `Noto Sans CJK SC` |
-
-   不设或字体缺失时 matplotlib 会**静默画成方框**，只丢一条 glyph 警告 —— 所以跑完必查警告
-   （见 `references/figures.md`）。
-
-3. **vault 自动发现三平台都支持。** 若你的 Obsidian 配置文件不在标准位置
-   （便携版、自定义安装），用环境变量指路：
-
-   ```bash
-   export OBSIDIAN_CONFIG_DIR="<包含 obsidian.json 的目录>"
-   ```
-
-4. **`references/vault-profile.md` 是模板。** 首次使用按第 3 步生成自己的。
-
----
-
-## 设计取向
-
-- **宁可多问，不擅自改。** 改动已有笔记的正文前一定先给用户看变更预览。
-- **机械的交给脚本，判断的留给人。** 时间戳、断行合并、查重统计归脚本；
-  「哪些内容无关、怎么分层」必须真读材料。
-- **不隐瞒不确定性。** 读不了图就说读不了，不把推断说成核对。
-- **原素材只读。** 绝不改动、删除、移动用户的原始材料。
-- **标题跟着材料走。** 层级照材料自己的编号体系分（`一、` / `(1)` / `1、`），
-  **标题文字用材料的原话**，不自己概括；材料确实没写（老师口头补充）才自拟，且要短。
-
-## 贡献
-
-欢迎提 Issue / PR，尤其是 `references/` 里的踩坑记录：踩到新坑、或发现某条规则过时了，都欢迎更新。
-
-## License
-
-MIT © Woo3aN
+[MIT License](LICENSE) © Woo3aN
