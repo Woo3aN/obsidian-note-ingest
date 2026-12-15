@@ -3,10 +3,10 @@ name: obsidian-note-ingest
 display_name: Obsidian 笔记收录
 display_name_en: Obsidian Note Ingest
 description: 把学习材料（PPT/PPTX、PDF、Word/DOCX、录音转写稿、字幕稿、图片截图）整理成符合 Obsidian 语法的笔记，追加进课程主笔记或新建笔记写入 Obsidian vault。触发场景：用户说「记笔记」「帮我记一下」「整理成笔记」「整理一下这份」「写进 Obsidian」「归档」「存进笔记」「更新笔记」「这门课的笔记」，或发来课件、讲义、录音稿、字幕稿、课堂笔记草稿、课堂截图需要整理归档时。也用于整理 Clippings 目录里积累的未整理素材。
-description_zh: 把课件、PDF、录音稿、字幕等学习材料整理成 Obsidian 笔记，自动去重后追加进课程主笔记。
+description_zh: 把课件、PDF、录音稿、字幕等学习材料整理成 Obsidian 笔记，查重后追加进课程主笔记。
 description_en: 'Turn lecture slides (PPT/PPTX), PDFs, Word/DOCX, transcripts, subtitles, or screenshots into Obsidian-formatted notes: extract, dedupe, and append into a course note or create a new one. Use when the user says "take notes", "organize this into notes", "write into Obsidian", "archive this", or sends courseware, handouts, transcripts, subtitles, or lecture screenshots to be organized.'
 category: writing
-version: 1.0.5
+version: 1.1.0
 author: Woo3aN
 agent_created: true
 ---
@@ -72,25 +72,9 @@ S="<本 skill 目录>/scripts"      # SKILL.md 所在目录下的 scripts/
 | Windows | `%USERPROFILE%\.workbuddy\binaries\python\envs\default\Scripts\python.exe` |
 | macOS / Linux | `~/.workbuddy/binaries/python/envs/default/bin/python` |
 
-托管环境已装齐全部依赖。**随手挑的裸解释器（如 `binaries/python/versions/<版本>/python.exe`）
-往往缺 jieba** —— 此时 `check` **不报错、只淡淡提一句就静默降级**，
-吐出 `ABA`、`ABC`、`BAB` 这类噪声当「尚未出现的术语」，
-**据此判断「有没有增量」会完全走偏**。所以**先自检、再干活**：
-
-```bash
-PY="<上表的解释器>"
-$PY -c "import importlib.util as u; print('jieba', 'OK' if u.find_spec('jieba') else '缺失（查重不可信！）')"
-```
-
-脚本只依赖标准库 + `pypdf / python-pptx / python-docx / pymupdf / Pillow / numpy / PyYAML / jieba`。
-
-```bash
-$PY -m pip install -r requirements.txt
-$PY -c "import importlib.util as u; [print(f'{m:9} ' + ('OK' if u.find_spec(m) else '缺失')) for m in ['pypdf','pptx','docx','pymupdf','PIL','numpy','yaml','jieba']]"
-```
-
-（`find_spec` 只探测不导入，缺包时打印「缺失」而不是抛异常。`jieba` 缺失不会让脚本崩，
-但查重会退化成 n-gram、关键词质量下降。）
+用执行任务的同一个解释器运行 `$PY $S/doctor.py --json`。首次安装用 `$PY -m pip install -r requirements.txt`。
+诊断退出码 0 表示全部可用，1 表示部分检查降级，2 表示某项功能不可用。按任务需要检查对应功能。
+缺少 jieba 时不能仅凭查重结果决定写入，缺少 PyYAML 时先修复环境再新建笔记。
 
 **`S` 用相对定位即可**：脚本之间靠 `sys.path` 相互引用，只要**整个 skill 目录**一起搬，内部关系不受影响。
 
@@ -113,6 +97,8 @@ $PY $S/vaultio.py vaults                    # 本机有哪些库
 $PY $S/vaultio.py find <vault> <关键词>      # 按关键词找笔记
 $PY $S/vaultio.py outline "<笔记路径>"       # 看标题树，决定插到哪个锚点
 ```
+
+定位目标库后读取 `references/vault-profile.md`。如果是模板、缺失或没有对应课程，沿用通用规则；只应用适用于当前课程的约定，以用户当次要求为准。
 
 库里没有对应笔记 → 先问用户「这是 XX 的材料，库里没有对应笔记，要新建吗？」
 
@@ -162,68 +148,36 @@ $PY $S/extract.py "<材料路径>" --stats --out "<临时文件>"
 ## 3.4 写入前查重（必做，不能跳）
 
 ```bash
-$PY $S/vaultio.py check "<笔记>" --content-file "<整理稿>"
+$PY $S/vaultio.py check "<笔记>" --content-file "<整理稿>" --json
 ```
 
-先写出整理稿的临时文件，再跑查重，按退出码决定下一步。
-**唯一豁免**：新章（章标题在 `outline` 里搜不到）直接写 —— 此时 `check` 报的高覆盖率是虚的；其余一律先跑。
+已有笔记即使新增章节也要查重。可加 `--json`，先看 `requires_review`，再看退出码。
+出现「需复核」时，逐段比对原材料和笔记，尤其是公式、条件和例题，不可自动追加或跳过。
+`raw_coverage` 包含弱命中，`coverage` 只算正文。以下阈值按未四舍五入的值判断。
 
-| 退出码 | 覆盖率 | 含义 | 动作 |
-|--------|--------|------|------|
-| `13` | ≥80% 且**原句被照抄** | **同一份材料的新版本**（答案版 / 修订版） | **逐处替换**变了的地方，见下 |
-| `10` | ≥80% | 已被覆盖，但句子对不上（换了措辞） | **不要写**，只挑 missing 里的术语做补充 |
-| `11` | ≥50% | 部分重叠 | 只补 missing 里的新内容，别整段照搬 |
-| `0` | <50% | 新内容 | 正常写入 |
+| 退出码 | 正文覆盖率 | 动作 |
+|---|---|---|
+| 13 | ≥80% 且近重复 ≥60% | 高度相似，先比对；相同则跳过，有差异才预览变更 |
+| 10 | ≥80% 且近重复 <60% | 检查新增条件、解法、结论和口述补充 |
+| 11 | ≥50% 且 <80% | 逐段核对，只补增量 |
+| 0 | <50% 或目标不存在 | 核对复核标志和标题冲突后再收录 |
 
-`13` 和 `10` 的关键词覆盖率**都很高**，差别在句子：**原句被照抄 = 材料出了新版本**（该更新），
-**换了措辞 = 重复整理**（该丢）。脚本用「句子级近重复占比」区分，≥60% 判 13。
-
-**退出码 13 的动作**：
+**确认存在新版 PDF 时**
 
 1. `$S/pdfdiff.py "<旧版.pdf>" "<新版.pdf>"` —— 直接给出「哪几页变了」和可粘贴的页码列表
 2. 只把那几页渲染出来看图核对：`$S/renderpages.py "<新版.pdf>" --pages <上一步的列表> --out <目录>`
-3. 把每条改动写进 `edits.txt`，**一次落盘**：`$S/vaultio.py patch "<笔记>" --edits-file edits.txt`
+3. 把改动写进 `edits.txt`，按 §3.5 预览并确认后用 patch 一次落盘。
 4. 上一轮「课件无答案 → 整理时自算」的答案，这轮拿到官方版后回头核对，
    **并明确告诉用户哪几题原本算错了**——用户最在意的就是这句
 
-报告里的「★ 笔记里尚未出现的术语」同样是判断价值的关键：如果列出的都是「图片、看到、用到、讨论」这类虚词，
-说明这份材料的实质内容早就整理进笔记了。**同一门材料被重复整理过是常见情况**，
-跳过查重必然往笔记里灌重复章节、制造锚点冲突。
+### 3.4.1 核对实际增量
 
-### 3.4.1 覆盖率会骗人：挑核心术语 grep 一遍
-
-**永远不要只看百分比。** 拿到 10/11 时，先挑几个**本章特有**（不是通用词）的术语搜一遍。
-术语**不用现想**——把 `check` 报的「★ 笔记里尚未出现的术语」整条粘进来即可：
-
-```bash
-cd "<笔记目录>" && for w in 术语A 术语B 术语C; do printf "%-12s %s\n" "$w" "$(grep -c "$w" 笔记.md)"; done
-```
-
-多数为 0 → 新内容，照常写入；只有「系统、结构」这类**通用词**有命中而专业词全 0，同样算新内容。
-（实测连续四次判定「不要写」的稿子，都是这么翻案的 —— 所以**别信百分比**。）
-**脚本会帮你一把**（2026-10-16 起）：判定「正文覆盖」时已排除**标题 / 色块首行 /
-占位预告块（`[!todo]`、`[!info]`）块内 / 文末「相关链接」导航段**这几类 ——
-术语若只出现在那些地方，会落进 **⚠ 弱命中** 那一行，而不是被算成已覆盖。
-另一坑：`check ... | head` 之后取 `$?` 拿到的是 **head 的**退出码、恒为 0，13/10/11 的判定通道等于废掉——要看退出码就别加管道。
-
-| 命中位置 | 判定 |
-|---|---|
-| 命中在**正文**里 | 真的已覆盖，只补 missing |
-| 只在**占位符 / 预告 / 目录**里 | 按「新内容」正常写入 |
-| 一个都没命中 | 按「新内容」正常写入 |
-
-**四种**典型的虚高 —— 共同结论：**别信百分比，信 grep 与逐段自问**：
-
-| 虚高类型 | 症状 | 动作 |
-|---|---|---|
-| **占位符** | `[!todo]` / 预告块本身就把术语写进去了，报 80%~95% 而正文空空 | 按上表判定，正常写入 |
-| **同批知识点的两种讲述** | 课件 vs 录音讲同一回事，术语必然全重合（报 98%） | 口述的**比喻 / 技巧 / 动机 / 金句**才是增量，**拆散融进知识点**（`references/transcripts.md`） |
-| **通用词** | 命中的全是「系统 / 结构 / 过程」这类全篇通用的词 | 同样按上表判定 |
-| **同主题第二次课** | 连 grep 也救不了——主题词本来就在笔记里，新增的是口述类比与引申 | **逐段自问「这段话的实质内容，笔记里有吗」**；**并入**已有章节，别从头再写 |
+标题、色块首行、待学或预告块以及文末相关链接中的词只作弱命中。关键词相同的两次课可能讲了不同的解法。
+对照原文逐项确认定义、适用条件、例题和结论。录音里的技巧融入对应小节。直接读取命令退出码，避免管道覆盖它。
 
 ### 3.4.2 整理完要清掉占位块
 
-**占位块直接删掉，不要改写成「还剩 XX 待整理」。** 整理完一个新章节后，连同这几处一起清：
+**按 §1 先预览并确认。占位块直接删掉，不要改写成「还剩 XX 待整理」。** 整理完一个新章节后，连同这几处一起清：
 
 1. `[!todo] 待整理` 块 —— **整块删除**，不要保留、也不要改成「仅剩 §X 待整理」；
 2. 顶部「本笔记范围」callout 里那一行待整理描述 → 换成**已整理内容的实际覆盖范围**（**先改这里再删块**，两者同一个 `patch`）；
@@ -238,6 +192,13 @@ cd "<笔记目录>" && for w in 术语A 术语B 术语C; do printf "%-12s %s\n" 
 查重、下一个来读你的人**。**动作**：往带占位块的章节里补内容时，把删块写进**同一个脚本**、
 和其他替换一起 assert 落盘。
 
+### 写入前的冲突检查
+
+需要确认的编辑先用 `--dry-run`，正式执行同一命令时去掉该参数并带上预览输出的 `--expect-sha256 <摘要>`。
+目标尚不存在时摘要为 `absent`。恢复还应带上预览的 `--stamp`。摘要不符就重新读取和预览，不可绕开检查。
+脚本在提交前比较原始字节并拒绝新增结构错误。脚本锁不能约束外部编辑器，最后一次检查和替换之间仍有极短的竞争窗口。
+若进程意外中断留下 `.笔记名.ingest.lock`，确认没有写入任务后才可清理。
+
 ## 3.5 写入
 
 **追加新内容**（原有文字一行不动）：
@@ -247,7 +208,7 @@ cd "<笔记目录>" && for w in 术语A 术语B 术语C; do printf "%-12s %s\n" 
 $PY $S/vaultio.py insert "<笔记>" --anchor "### 章节标题" \
     --content-file "<整理稿>" --dry-run
 # 确认后落盘（自动备份 + 打印 diff）
-$PY $S/vaultio.py insert "<笔记>" --anchor "### 章节标题" --content-file "<整理稿>"
+$PY $S/vaultio.py insert "<笔记>" --anchor "### 章节标题" --content-file "<整理稿>" --expect-sha256 "<预览摘要>"
 ```
 
 - `--at end-of-section`（默认）：追加到该章节**末尾**，适合新增小节
@@ -274,7 +235,7 @@ $PY $S/vaultio.py replace "<笔记>" --anchor "### 某小节（待学）" \
     --content-file "<整理稿>" --dry-run
 # 确认后落盘（自动备份 + 打印 diff）
 $PY $S/vaultio.py replace "<笔记>" --anchor "### 某小节（待学）" \
-    --content-file "<整理稿>"
+    --content-file "<整理稿>" --expect-sha256 "<预览摘要>"
 ```
 
 - `--anchor` 起始行**整行精确匹配**，必须唯一，否则报错并列出所有命中行（含全角括号的标题尤其要核对）。
@@ -290,7 +251,7 @@ $PY $S/vaultio.py replace "<笔记>" --anchor "### 某小节（待学）" \
 - 空文件没有「已有文字」可动，**不算修改已有内容**，不需要确认流程；直接 `append` 写入整篇
   （frontmatter + H1 + 范围 callout 一起带上）。
 - 顺手确认文件名与 H1、frontmatter `title` 三者一致（这个文件通常是用户按课程名建的）。
-- `check` 会报覆盖率 0% / 退出码 0，照常写入。
+- `check` 覆盖率为 0，仍先核对复核标志。
 - `backups` 会显示一份 0 字节的备份，这是正常的，不要以为备份失败。
 
 **新建笔记**：
@@ -304,7 +265,7 @@ $PY $S/vaultio.py new "<vault>/<课程>/<名称>.md" --title "标题" \
 
 ```bash
 $PY $S/vaultio.py patch "<笔记>" --edits-file edits.txt --dry-run   # 先预览
-$PY $S/vaultio.py patch "<笔记>" --edits-file edits.txt             # 落盘（自动备份 + diff）
+$PY $S/vaultio.py patch "<笔记>" --edits-file edits.txt --expect-sha256 "<预览摘要>"  # 落盘（自动备份 + diff）
 ```
 
 `edits.txt` 每处改动用三行隔开，多行内容不用转义；「追加」就把原文一起写进新块：
@@ -355,8 +316,8 @@ callout 超过 5 个、callout 类型、**KaTeX 宏 / 环境是否支持**、**`
 ```bash
 $PY $S/flatten_callouts.py "<笔记>" --list                            # 列全部色块（行号+类型+标题+所在小节）
 $PY $S/flatten_callouts.py "<笔记>" --kinds example,note --dry-run    # 整类降级：先预览
-$PY $S/flatten_callouts.py "<笔记>" --kinds example,note              # 落盘（自动备份）
-$PY $S/flatten_callouts.py "<笔记>" --lines 74,240,758 --plain        # 按行号挑
+$PY $S/flatten_callouts.py "<笔记>" --kinds example,note --expect-sha256 "<预览摘要>"  # 落盘（自动备份）
+$PY $S/flatten_callouts.py "<笔记>" --lines 74,240,758 --plain --dry-run  # 按行号挑
 ```
 
 ⚠️ `--plain` 会**连标题一起删** —— 想保留标题就手写 `patch` 把 `> [!tip] 标题` 改成 `**标题**` + 正文；
@@ -373,8 +334,8 @@ lint 会把它之后的所有内容当成代码块，标题数、表格数会**�
 
 ```bash
 $PY $S/vaultio.py backups "<笔记>"     # 列出备份
-$PY $S/vaultio.py restore "<笔记>"     # 恢复最近一次
-$PY $S/vaultio.py restore "<笔记>" --stamp 20260914-222743   # 恢复到指定时间点
+$PY $S/vaultio.py restore "<笔记>" --dry-run     # 预览最近一次
+$PY $S/vaultio.py restore "<笔记>" --stamp "<预览时间戳>" --expect-sha256 "<预览摘要>"   # 恢复到指定时间点
 $PY $S/vaultio.py backups "<笔记>" --prune --keep 10   # 清理旧备份（每次写入都存一份，会越堆越多）
 ```
 

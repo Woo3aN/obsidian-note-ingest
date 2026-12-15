@@ -37,6 +37,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -67,6 +68,12 @@ def run(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [PY, *args], capture_output=True, text=True, encoding="utf-8", errors="replace"
     )
+
+
+def skip(name):
+    print(f"  SKIP  {name}")
+    if os.environ.get("INGEST_STRICT_TESTS") == "1":
+        failures.append(name)
 
 
 def main() -> int:
@@ -157,7 +164,7 @@ def main() -> int:
     try:
         import yaml
     except ImportError:
-        print("  SKIP  SKILL.md frontmatter（未安装 PyYAML）")
+        skip("SKILL.md frontmatter（未安装 PyYAML）")
     else:
         ok, detail = True, ""
         try:
@@ -270,7 +277,7 @@ def main() -> int:
     draft = work / "draft.md"
     draft.write_text(body_txt + "\n", encoding="utf-8", newline="\n")
     r = run(str(SCRIPTS / "vaultio.py"), "check", str(ck), "--content-file", str(draft))
-    check("check 把「原句照抄的新版本」判为 13（逐处替换，不是 10）",
+    check("check 把高度相似的原句判为 13（需核对版本）",
           r.returncode == 13, f"exit={r.returncode}")
 
     # 16) 备份按内容去重
@@ -310,7 +317,7 @@ def main() -> int:
     try:
         import renderpages  # noqa: E402
     except SystemExit:
-        print("  SKIP  renderpages（未安装 pymupdf）")
+        skip("renderpages（未安装 pymupdf）")
     else:
         got = renderpages.parse_pages("[4, 26, 54, 80]", 112)
         check("renderpages --pages 接受方括号列表（可直接粘贴）",
@@ -330,7 +337,7 @@ def main() -> int:
     try:
         import pymupdf  # noqa: E402
     except ImportError:
-        print("  SKIP  pdfdiff（未安装 pymupdf）")
+        skip("pdfdiff（未安装 pymupdf）")
     else:
         def mkpdf(target, texts):
             d = pymupdf.open()
@@ -397,7 +404,7 @@ def main() -> int:
     r = run(str(SCRIPTS / "obsidian_lint.py"), str(emph_note))
     out = r.stdout + r.stderr
     if "markdown_it" in out or "跳过" in out:
-        print("  SKIP  强调符号检查（未安装 markdown-it-py）")
+        skip("强调符号检查（未安装 markdown-it-py）")
     else:
         n_emph = out.count("渲染成了字面量")
         check("lint 抓出没生效的 ** 加粗", n_emph == 2, f"报了 {n_emph} 条（应为 2）")

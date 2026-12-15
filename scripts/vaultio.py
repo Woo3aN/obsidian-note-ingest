@@ -10,7 +10,7 @@ vaultio.py — Obsidian vault 的安全读写层。
   find <vault> <关键词>                     在 vault 里找候选笔记（文件名/标题/tag/正文）
   outline <笔记路径>                        打印标题树 + 行号 + 锚点（供定位插入点）
   check <笔记路径> --content-file f.md       写入前查重（评估与已有内容的重复度）
-                                            退出码 13=版本修订 10=已被覆盖 11=部分重叠 0=新内容
+                                            先看复核标志，退出码 13=高度相似 10=正文术语高度重合 11=部分重叠 0=新内容
   read <笔记路径> [--head N]                读取笔记
   new <笔记路径> --title T [--tags a,b] [--source S] [--force]
                                             新建笔记（带 frontmatter 模板；已存在则拒绝，加 --force 覆盖）
@@ -36,7 +36,9 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import difflib
-import filecmp
+import hashlib
+import tempfile
+from collections import Counter
 import json
 import os
 import re
@@ -157,9 +159,83 @@ def read_text_any(path) -> str:
     raise ValueError(f"无法识别编码（试过 UTF-8 / GBK / UTF-16）: {path}")
 
 
-def write_note(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8", newline="\n")
+def snapshot(p: Path, args) -> bytes | None:
+    try:
+        raw = p.read_bytes()
+    except FileNotFoundError:
+        raw = None
+    digest = hashlib.sha256(raw).hexdigest() if raw is not None else "absent"
+    if args.expect_sha256 is not None and args.expect_sha256 != digest:
+        raise ValueError("笔记已变化，请重新预览")
+    if args.dry_run:
+        print(f"--expect-sha256 {digest}")
+    return raw
+
+
+def decoded(raw: bytes | None) -> str:
+    return (raw or b"").decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def structural_errors(text):
+    from obsidian_lint import Report, lint_text
+    report = Report()
+    lint_text(text, report)
+    return Counter(re.sub(r"（从第 \\d+ 行开始）", "", m) for _, m in report.errors)
+
+
+def commit_bytes(p: Path, before: bytes | None, data: bytes):
+    """同目录暂存。脚本之间互斥，外部编辑器靠提交前再次核对。"""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    lock = p.with_name(f".{p.name}.ingest.lock")
+    try:
+        lock.touch(exist_ok=False)
+    except FileExistsError:
+        raise ValueError(f"笔记写入锁已存在，请确认没有写入任务后再检查 {lock}")
+
+    def verify():
+        try:
+            current = p.read_bytes()
+        except FileNotFoundError:
+            current = None
+        if current != before:
+            raise ValueError("笔记已变化，取消写入，请重新预览")
+
+    tmp = None
+    try:
+        verify()
+        if data == before:
+            return
+        with tempfile.NamedTemporaryFile(dir=p.parent, prefix=".ingest-", delete=False) as f:
+            tmp = Path(f.name)
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if before is None:
+            # 硬链接原子发布，目标已存在则失败，绝不覆盖。Windows rename 也拒绝覆盖。
+            if os.name == "nt":
+                os.rename(tmp, p)
+            else:
+                os.link(tmp, p)
+        else:
+            shutil.copymode(p, tmp)
+            verify()
+            b, why = backup(p, which_vault_for(p))
+            if b:
+                if b.read_bytes() != before:
+                    raise ValueError("备份内容与原始快照不一致，取消写入")
+                print(f"[备份] {b}")
+            elif why == "same":
+                print("[备份] 内容与上一份备份相同，未新增")
+            else:
+                raise ValueError("未能备份，取消写入")
+            verify()
+            os.replace(tmp, p)
+    finally:
+        try:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
+        finally:
+            lock.unlink(missing_ok=True)
 
 
 def backup(path: Path, vault: Path) -> tuple[Path | None, str]:
@@ -186,7 +262,7 @@ def backup(path: Path, vault: Path) -> tuple[Path | None, str]:
         for d in sorted((x for x in root.iterdir() if x.is_dir()), reverse=True):
             prev = d / rel
             if prev.exists():
-                if filecmp.cmp(prev, path, shallow=False):
+                if prev.read_bytes() == path.read_bytes():
                     return (None, "same")
                 break        # 只跟最近一份比，够了
 
@@ -196,12 +272,20 @@ def backup(path: Path, vault: Path) -> tuple[Path | None, str]:
     # restore 的「倒序取最新」会取错。
     base_dir = vault / BACKUP_DIRNAME / stamp
     dest_dir, n = base_dir, 2
-    while dest_dir.exists():
-        dest_dir = vault / BACKUP_DIRNAME / f"{stamp}-{n:02d}"
-        n += 1
+    while True:
+        try:
+            dest_dir.mkdir(parents=True, exist_ok=False)
+            break
+        except FileExistsError:
+            dest_dir = vault / BACKUP_DIRNAME / f"{stamp}-{n:02d}"
+            n += 1
     dest = dest_dir / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(path, dest)
+    try:
+        shutil.copy2(path, dest)
+    except OSError:
+        dest.unlink(missing_ok=True)
+        raise
     return (dest, "ok")
 
 
@@ -613,7 +697,7 @@ def _units(text: str, min_len: int = 20, win: int = 70, step: int = 35) -> list[
     return out
 
 
-def keywords(text: str, topk: int = 40) -> list[str]:
+def keywords(text: str, topk: int = 40, *, review=None) -> list[str]:
     """抽取术语关键词。优先 jieba TF-IDF，缺失时退化为 n-gram 频次。"""
     text = strip_md(text)
     try:
@@ -626,9 +710,13 @@ def keywords(text: str, topk: int = 40) -> list[str]:
         # 降级要出声——否则用户不知道自己用的是次优路径
         print("[提示] 未安装 jieba，查重退化为 n-gram 频次（关键词质量下降）。"
               " 安装： %s -m pip install jieba" % Path(sys.executable).name, file=sys.stderr)
+        if review is not None:
+            review.append("分词降级")
         kws = _fallback_keywords(text, topk * 2)
     except Exception as e:
         print(f"[警告] jieba 分词失败（{e}），退化为 n-gram 频次", file=sys.stderr)
+        if review is not None:
+            review.append("分词降级")
         kws = _fallback_keywords(text, topk * 2)
     seen, out = set(), []
     for k in kws:
@@ -722,14 +810,13 @@ def check_duplicate(note_path: Path, content: str, threshold: float = 0.55) -> d
         "missing": [],
         "weak": [],          # 命中但只出现在标题 / 色块标题里的词（＝弱覆盖）
         "coverage": 0.0,
+        "raw_coverage": 0.0,
+        "review": [],
         "similar": [],
         "units": 0,
         "dup_ratio": 0.0,
     }
-    if not note_path.exists():
-        return result
-
-    note_raw = read_note(note_path)
+    note_raw = read_note(note_path) if result["note_exists"] else ""
     note_clean = strip_md(note_raw)
     content_clean = strip_md(content)
 
@@ -738,21 +825,18 @@ def check_duplicate(note_path: Path, content: str, threshold: float = 0.55) -> d
         if h["title"] in note_heads:
             result["dup_headings"].append(h["title"])
 
-    kws = keywords(content)
+    kws = keywords(content, review=result["review"])
+    if not kws:
+        result["review"].append("无有效关键词或仅含公式")
     result["kws"] = kws
     for k in kws:
         (result["covered"] if k in note_clean else result["missing"]).append(k)
-    result["coverage"] = len(result["covered"]) / max(1, len(kws))
+    body = body_text(note_raw)
+    result["weak"] = [k for k in result["covered"] if k not in body]
+    hits = len(result["covered"])
+    result["raw_coverage"] = hits / max(1, len(kws))
+    result["coverage"] = (hits - len(result["weak"])) / max(1, len(kws))
 
-    # 弱命中：词在笔记里能找到，但**正文里**找不到 —— 只出现在标题、色块首行、
-    # 占位 / 预告类色块块内，或文末「相关链接」导航段（见 body_text）。
-    result["weak"] = [k for k in result["covered"] if k not in body_text(note_raw)]
-
-    # 二级参考：字面高度重合的片段。
-    # 由此得到的 dup_ratio（有近重复对应的内容单元占比）用来区分两件**动作完全相反**的事：
-    #   同一份材料的修订版 / 答案版 —— 句子被照抄，比值高 → 逐处替换
-    #   同批知识的另一种讲法        —— 换了措辞，比值低 → 融进已有章节
-    # 光看关键词覆盖率这两者都是 95%+，但前者要 patch、后者要并入，不能混为一谈。
     note_units = _units(note_clean)
     content_units = _units(content_clean)
     for cu in content_units:
@@ -768,13 +852,25 @@ def check_duplicate(note_path: Path, content: str, threshold: float = 0.55) -> d
     return result
 
 
+def decision(coverage, ratio):
+    if coverage >= 0.8:
+        return 13 if ratio >= 0.6 else 10
+    return 11 if coverage >= 0.5 else 0
+
+
 def cmd_check(args) -> int:
     note = Path(args.note).expanduser().resolve()
     content = read_text_any(args.content_file)
     r = check_duplicate(note, content, args.threshold)
 
+    code = decision(r["coverage"], r["dup_ratio"])
+    if args.json:
+        print(json.dumps(dict(r, exit_code=code, requires_review=bool(r["review"])), ensure_ascii=False))
+        return code
     if not r["note_exists"]:
-        print(f"[新建] {note.name} 还不存在，无重复风险，可以直接写")
+        print(f"[新建] {note.name} 还不存在")
+        if r["review"]:
+            print("[需复核] " + "、".join(r["review"]) + "，写入前请核对原文。")
         return 0
 
     print(f"查重：{note.name}")
@@ -788,7 +884,7 @@ def cmd_check(args) -> int:
     if r["missing"]:
         print(f"\n  ★ 笔记里尚未出现的术语 {len(r['missing'])} 个 —— 这些才值得补:")
         print("      " + "、".join(r["missing"][:24]))
-    else:
+    elif r["kws"]:
         print("\n  ★ 材料的关键词在笔记里已全部出现过")
 
     if r["weak"]:
@@ -801,38 +897,20 @@ def cmd_check(args) -> int:
         for s in sorted(r["similar"], key=lambda x: -x["ratio"])[:5]:
             print(f"      [{s['ratio']*100:.0f}%] {s['new'][:52]}")
 
-    print(f"\n  关键词覆盖率：{r['coverage']*100:.0f}%"
-          f"（{len(r['covered'])}/{len(r['kws'])} 个术语已在笔记里）")
+    print(f"  原始覆盖率：{r['raw_coverage']:.0%}，正文覆盖率：{r['coverage']:.0%}")
     print(f"  句子级近重复：{r['dup_ratio']*100:.0f}%"
           f"（{len(r['similar'])}/{r['units']} 个比较单元能在笔记里找到近重复）")
 
-    if r["coverage"] >= 0.8:
-        if r["dup_ratio"] >= 0.6:
-            print("\n  → 判定【版本修订 / 答案版】：覆盖面高，且原句被照抄")
-            print("     这是一份材料的**新版**（答案版、修订版、补充版），不是重复整理。")
-            print("\n  动作：别整篇重写、也别丢；逐处替换变了的那些地方。")
-            print("    ① 两份提取文本 diff 一遍定位改动（PDF 用 pdfdiff.py 逐页比）")
-            print("    ② 把每条改动写成 edits.tsv，一次落盘：")
-            print(f'       $PY $S/vaultio.py patch "{note}" --edits-file edits.tsv')
-            print("    ③ 官方答案到手时，回头核对上一轮自算的答案，"
-                  "并**告诉用户哪几题原本算错了**")
-            print("     若逐处比对下来没有任何差异，说明这份材料已经在笔记里了，什么都不用做。")
-            return 13
-        print("  → 判定：内容基本已被现有笔记覆盖，建议【不写】，只挑缺失术语补充")
-        print("     （覆盖率虽高，但句子对不上 = 换了措辞的另一种讲法，不是新版）")
-        print("\n  ⚠ 这个判定只基于关键词重合，三种情况下会虚高：")
-        print("      ① 笔记里有「待学 / 下次课内容」这类占位预告——术语被写进预告了，正文却没有")
-        print("      ② 同一批知识点的两种讲述（课件 vs 课堂录音）——术语必然全重合")
-        print("      ③ 术语只被当成小节标题用过")
-        print("     复核办法：挑 3~5 个只有口述 / 新版本才会出现的说法，逐一到笔记里搜——")
-        print(f'       grep -n "说法1\\|说法2\\|说法3" "{note}"')
-        print("     全为 0 → 确实有增量，正常写入（融入对应知识点，别单列小节）。")
-        return 10
-    if r["coverage"] >= 0.5:
-        print("  → 判定：部分重叠，建议【只补 missing 里的新内容】")
-        return 11
-    print("  → 判定：基本是新内容，可以写入")
-    return 0
+    if r["review"]:
+        print("[需复核] " + "、".join(r["review"]) + "。退出码仅供参考，先核对原文，勿自动写入或跳过。")
+    else:
+        print({
+            13: "高度相似。先比对原稿，无变化则跳过，有修订才逐处预览并确认。",
+            10: "正文术语高度重合。复核新增条件、例题、结论和口述补充。",
+            11: "部分重叠。逐项核对后只补增量。",
+            0: "正文覆盖率低。检查标题冲突及重复段落后收录。",
+        }[code])
+    return code
 
 
 # ---------------------------------------------------------------- CLI
@@ -906,75 +984,69 @@ def cmd_read(args) -> int:
 
 def cmd_new(args) -> int:
     p = Path(args.note).expanduser().resolve()
-    if p.exists() and not args.force:
+    before = snapshot(p, args)
+    if before is not None and not args.force:
         print(f"[拒绝] 笔记已存在，不覆盖: {p}")
-        print("       如需追加内容请用 insert / append")
         return 1
-    if not p.parent.exists():
-        vault = which_vault_for(p)
-        print(f"[提示] 目录不存在，将在 {vault.name} 内创建: {p.parent}")
-    if args.dry_run:
-        print(f"[试运行] 会新建 {p}（未写入；已存在时会被 --force 覆盖）")
-        return 0
-    vault = which_vault_for(p)
-    if p.exists():
-        backup(p, vault)
+    try:
+        import yaml
+    except ImportError:
+        raise ValueError("新建笔记需要 PyYAML，请运行 doctor.py")
+    title = args.title or p.stem
+    if len(title.splitlines()) != 1 or title.endswith(("\n", "\r")):
+        raise ValueError("标题必须为单行")
+    meta = {"title": title, "date": dt.date.today()}
     tags = [t.strip() for t in (args.tags or "").split(",") if t.strip()]
-    fm = ["---", f"title: {args.title or p.stem}", f"date: {dt.date.today().isoformat()}"]
     if tags:
-        fm.append("tags:")
-        fm += [f"  - {t}" for t in tags]
+        meta["tags"] = tags
     if args.source:
-        fm.append(f"source: {args.source}")
-    fm.append("---")
-    body = "\n".join(fm) + f"\n\n# {args.title or p.stem}\n"
+        meta["source"] = args.source
+    fm = yaml.safe_dump(meta, sort_keys=False, allow_unicode=True)
+    if yaml.safe_load(fm) != meta:
+        raise ValueError("frontmatter 序列化校验失败")
+    body = f"---\n{fm}---\n\n# {title}\n"
     if args.body_file:
         body += "\n" + read_text_any(args.body_file).strip() + "\n"
-    write_note(p, body)
-    print(f"[完成] 已新建 {p}")
-    return 0
+    return _apply_change(p, before, body, "创建笔记", True, args.dry_run)
 
 
-def _apply_change(p: Path, new_text: str, what: str, do_diff: bool, dry_run: bool = False) -> int:
-    vault = which_vault_for(p)
-    old_text = read_note(p) if p.exists() else ""
+def _apply_change(p, before, new_text, what, do_diff, dry_run=False):
+    old_text = decoded(before)
+    if before is not None and old_text == new_text:
+        print("[跳过] 内容未变")
+        return 0
+    old_errors = structural_errors(old_text) if old_text else Counter()
+    added = structural_errors(new_text) - old_errors
+    if added:
+        raise ValueError("新增结构错误，未写入：" + "；".join(added))
+    if old_errors:
+        print(f"[提示] 原笔记已有 {sum(old_errors.values())} 项结构错误：" + "；".join(old_errors))
     if dry_run:
         print(f"[试运行] {what} → {p}（未写入、无备份）")
-        if old_text:
-            d = list(difflib.unified_diff(
-                old_text.splitlines(), new_text.splitlines(),
-                fromfile="改前", tofile="改后", lineterm="", n=2))
-            if d:
-                print("\n--- 变更预览 ---")
-                print("\n".join(d[:120]))
-        return 0
-    b, why = backup(p, vault)
-    if b:
-        print(f"[备份] {b}")
-    elif why == "same":
-        print("[备份] 内容与上一份备份相同，未新增")
-    write_note(p, new_text)
-    print(f"[完成] {what} → {p}")
-    if do_diff and old_text:
+    else:
+        commit_bytes(p, before, new_text.encode("utf-8"))
+        print(f"[完成] {what} → {p}")
+    if dry_run or (do_diff and old_text):
         d = list(difflib.unified_diff(
             old_text.splitlines(), new_text.splitlines(),
             fromfile="改前", tofile="改后", lineterm="", n=2))
         if d:
             print("\n--- 变更预览 ---")
-            print("\n".join(d[:120]))
+            print("\n".join(d if dry_run else d[:120]))
     return 0
 
 
 def cmd_insert(args) -> int:
     p = Path(args.note).expanduser().resolve()
-    if not p.exists():
+    before = snapshot(p, args)
+    if before is None:
         print(f"[错误] 笔记不存在: {p}", file=sys.stderr)
         return 1
     content = read_text_any(args.content_file)
     if not content.strip():
         print("[错误] 插入内容为空", file=sys.stderr)
         return 1
-    text = read_note(p)
+    text = decoded(before)
     # 锚点唯一性：与 replace 保持一致，别静默插到「第一个」同名标题下面去
     anchor_hits = [l for l in text.splitlines() if l.strip() == args.anchor.strip()]
     if len(anchor_hits) > 1:
@@ -1020,7 +1092,7 @@ def cmd_insert(args) -> int:
               "想插在它之前，见 SKILL.md §3.5。", file=sys.stderr)
 
     new_text = insert_text(text, pos, content)
-    return _apply_change(p, new_text, what, args.diff, args.dry_run)
+    return _apply_change(p, before, new_text, what, args.diff, args.dry_run)
 
 
 def cmd_replace(args) -> int:
@@ -1029,7 +1101,8 @@ def cmd_replace(args) -> int:
     用于把「待学」之类的占位块换成正式内容，避免手工写文件时改坏行尾符。
     """
     p = Path(args.note).expanduser().resolve()
-    if not p.exists():
+    before = snapshot(p, args)
+    if before is None:
         print(f"[错误] 笔记不存在: {p}", file=sys.stderr)
         return 1
     content = read_text_any(args.content_file)
@@ -1038,7 +1111,7 @@ def cmd_replace(args) -> int:
         print("[错误] 替换内容为空", file=sys.stderr)
         return 1
 
-    text = read_note(p)
+    text = decoded(before)
     lines = text.splitlines()
 
     # 1) 起始行：整行精确匹配
@@ -1092,14 +1165,7 @@ def cmd_replace(args) -> int:
         print("[提示] 替换发生在引用块内部，已省略分隔空行以免截断 callout")
 
     what = f"已替换第 {start + 1}–{end + 1} 行（{end - start + 1} 行 → {len(mid)} 行）"
-    if args.dry_run:
-        old = "\n".join(lines[start:end + 1])
-        d = list(difflib.unified_diff(
-            old.splitlines(), mid, fromfile="改前", tofile="改后", lineterm="", n=2))
-        print(f"[试运行] {what}，未写入。变更预览：")
-        print("\n".join(d[:160]) if d else "  （内容相同，无变化）")
-        return 0
-    rc = _apply_change(p, new_text, what, args.diff)
+    rc = _apply_change(p, before, new_text, what, args.diff, args.dry_run)
     # 兜底自检：万一还有别处把 callout 截断了，当场报出来
     nw = new_text.splitlines()
     brk = [i + 1 for i, l in enumerate(nw)
@@ -1113,10 +1179,13 @@ def cmd_replace(args) -> int:
 
 def cmd_append(args) -> int:
     p = Path(args.note).expanduser().resolve()
+    before = snapshot(p, args)
     content = read_text_any(args.content_file)
-    old = read_note(p) if p.exists() else ""
+    old = decoded(before)
+    if not content.strip():
+        raise ValueError("追加内容为空")
     new_text = (old.rstrip("\n") + "\n\n" + content.strip("\n") + "\n") if old else content
-    return _apply_change(p, new_text, f"已追加 {len(content)} 字符", args.diff, args.dry_run)
+    return _apply_change(p, before, new_text, f"已追加 {len(content)} 字符", args.diff, args.dry_run)
 
 
 # ---------------------------------------------------------------- 批量改动
@@ -1235,7 +1304,8 @@ def cmd_patch(args) -> int:
     还容易被 s.count(old) 的子串误命中坑到。
     """
     p = Path(args.note).expanduser().resolve()
-    if not p.exists():
+    before = snapshot(p, args)
+    if before is None:
         print(f"[错误] 笔记不存在: {p}", file=sys.stderr)
         return 1
     try:
@@ -1247,7 +1317,7 @@ def cmd_patch(args) -> int:
         print("[错误] 编辑文件里一处改动都没有", file=sys.stderr)
         return 1
 
-    text = read_note(p)
+    text = decoded(before)
     # 1) 全量校验：任一条不合格就整批不落盘（改一半最难收拾）
     bad = [(i, o, text.count(o)) for i, (o, _) in enumerate(edits, 1) if text.count(o) != 1]
     if bad:
@@ -1301,15 +1371,16 @@ def cmd_patch(args) -> int:
     for start, _, o, nw in reversed(spots):
         new_text = new_text[:start] + nw + new_text[start + len(o):]
 
-    return _apply_change(p, new_text, f"批量应用 {len(edits)} 处改动", args.diff, args.dry_run)
+    return _apply_change(p, before, new_text, f"批量应用 {len(edits)} 处改动", args.diff, args.dry_run)
 
 
 def cmd_toc(args) -> int:
     p = Path(args.note).expanduser().resolve()
-    if not p.exists():
+    before = snapshot(p, args)
+    if before is None:
         print(f"[错误] 笔记不存在: {p}", file=sys.stderr)
         return 1
-    text = read_note(p)
+    text = decoded(before)
     exclude = re.compile(args.exclude) if args.exclude else None
     new_text, n, why = rebuild_toc(text, args.section, args.group_by, exclude)
     if why:
@@ -1322,7 +1393,7 @@ def cmd_toc(args) -> int:
     if new_text == text:
         print(f"[跳过] 目录已是最新（{n} 行）")
         return 0
-    return _apply_change(p, new_text, f"目录已重建（{n} 行）", True, args.dry_run)
+    return _apply_change(p, before, new_text, f"目录已重建（{n} 行）", True, args.dry_run)
 
 
 def cmd_backup(args) -> int:
@@ -1382,6 +1453,7 @@ def cmd_backups(args) -> int:
 
 def cmd_restore(args) -> int:
     p = Path(args.note).expanduser().resolve()
+    before = snapshot(p, args)
     vault = which_vault_for(p)
     try:
         rel = p.relative_to(vault)
@@ -1405,12 +1477,11 @@ def cmd_restore(args) -> int:
         print(f"[错误] 找不到备份 {args.stamp}；可用: {[d.name for d in stamps]}")
         return 1
     if args.dry_run:
+        print(f"--stamp {pick.name}")
         print(f"[试运行] 会用备份 {pick.name} 覆盖 {p}（未写入）")
         print(f"      备份文件: {pick / rel}")
         return 0
-    if p.exists():
-        backup(p, vault)  # 回滚前先存当前版本
-    shutil.copy2(pick / rel, p)
+    commit_bytes(p, before, (pick / rel).read_bytes())
     print(f"[完成] 已从 {pick.name} 恢复 {p}")
     return 0
 
@@ -1446,12 +1517,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true",
                    help="笔记已存在时覆盖它（默认拒绝，不覆盖）")
     p.add_argument("--dry-run", action="store_true", help="只说明会建在哪，不写入")
+    p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
     p.set_defaults(func=cmd_new)
 
     p = sub.add_parser("check", help="写入前查重：比对待写内容与笔记已有内容")
     p.add_argument("note")
     p.add_argument("--content-file", required=True)
     p.add_argument("--threshold", type=float, default=0.55, help="相似度阈值")
+    p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_check)
 
     p = sub.add_parser("insert", help="在标题处插入内容")
@@ -1463,6 +1536,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", help="只打印变更预览，不写入")
     p.add_argument("--diff", action="store_true", default=True)
     p.add_argument("--no-diff", dest="diff", action="store_false", help="不打印变更预览")
+    p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
     p.set_defaults(func=cmd_insert)
 
     p = sub.add_parser("append", help="追加到末尾")
@@ -1471,6 +1545,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", help="只打印变更预览，不写入")
     p.add_argument("--diff", action="store_true", default=True)
     p.add_argument("--no-diff", dest="diff", action="store_false", help="不打印变更预览")
+    p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
     p.set_defaults(func=cmd_append)
 
     p = sub.add_parser("patch", help="一次落盘多处改动（任一原文不唯一命中则整批不写）")
@@ -1479,6 +1554,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="改动清单；每处用 '<<<<<<< OLD / ======= / >>>>>>> NEW' 三行隔开")
     p.add_argument("--dry-run", action="store_true", help="只打印变更预览，不写入")
     p.add_argument("--no-diff", dest="diff", action="store_false", help="不打印变更预览")
+    p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
     p.set_defaults(func=cmd_patch)
 
     p = sub.add_parser("replace", help="替换一个内容块")
@@ -1488,6 +1564,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--content-file", required=True)
     p.add_argument("--dry-run", action="store_true", help="只打印变更预览，不写入")
     p.add_argument("--diff", action="store_true", default=True)
+    p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
     p.set_defaults(func=cmd_replace)
 
     p = sub.add_parser("toc", help="重建目录区（默认沿用现有排版；认不出就拒绝）")
@@ -1497,6 +1574,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="auto=沿用现有排版；0=平表；1=按 H1 分组；2=按 H2 分组")
     p.add_argument("--exclude", help="标题正则，命中的分组/条目不进目录（如 '参考资料|相关链接'）")
     p.add_argument("--dry-run", action="store_true", help="只打印变更预览，不写入")
+    p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
     p.set_defaults(func=cmd_toc)
 
     p = sub.add_parser("backup", help="手动备份")
@@ -1514,6 +1592,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("note")
     p.add_argument("--stamp")
     p.add_argument("--dry-run", action="store_true", help="只说明会恢复哪一份，不写入")
+    p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
     p.set_defaults(func=cmd_restore)
     return ap
 

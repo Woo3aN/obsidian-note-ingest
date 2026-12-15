@@ -41,16 +41,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-try:
-    from vaultio import backup, read_note, which_vault_for, write_note
-except ImportError:  # 兜底：脚本被单独拷走时
-    backup = which_vault_for = None
-
-    def read_note(p: Path) -> str:
-        return p.read_text(encoding="utf-8-sig")
-
-    def write_note(p: Path, t: str) -> None:
-        p.write_text(t, encoding="utf-8", newline="\n")
+from vaultio import _apply_change, decoded, snapshot
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -115,13 +106,17 @@ def main() -> int:
     ap.add_argument("--list", action="store_true", help="列出所有色块后退出")
     ap.add_argument("--plain", action="store_true", help="连标题一起去掉")
     ap.add_argument("--dry-run", action="store_true", help="只预览，不落盘")
+    ap.add_argument("--expect-sha256")
     args = ap.parse_args()
 
     p = Path(args.note).expanduser().resolve()
     if not p.exists():
         print(f"[错误] 笔记不存在: {p}", file=sys.stderr)
         return 1
-    text = read_note(p)
+    before = snapshot(p, args)
+    if before is None:
+        raise ValueError("找不到笔记")
+    text = decoded(before)
     lines = text.split("\n")
 
     if args.list:
@@ -165,22 +160,12 @@ def main() -> int:
     if args.dry_run:
         for ln, msg in preview:
             print(f"  第 {ln} 行: {msg}")
-        print("\n[试运行] 未写入。确认后去掉 --dry-run。")
-        return 0
-
-    if backup and which_vault_for:
-        b, why = backup(p, which_vault_for(p))
-        if b:
-            print(f"[备份] {b}")
-        elif why == "same":
-            print("[备份] 内容与上一份备份相同，未新增")
-    else:
-        print("[警告] 备份模块未加载，本次改动没有备份——回滚请依赖版本控制或手工副本。",
-              file=sys.stderr)
-    write_note(p, result)
-    print(f"[完成] {p}")
-    return 0
+    return _apply_change(p, before, result, "色块降级", False, args.dry_run)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError) as e:
+        print(f"[错误] {e}", file=sys.stderr)
+        raise SystemExit(2)

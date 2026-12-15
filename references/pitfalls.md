@@ -257,7 +257,7 @@ assert open('_parts/tail.md', encoding='utf-8').read() == s[j:], 'tail 被意外
   并**明确告诉用户哪几题原本算错了**——这正是用户最在意的部分。
 - **同一份材料出了新版（答案版 / 修订版）时**：先 `pdfdiff.py 旧.pdf 新.pdf` 定位到改动过的那几页，
   只渲染那几页看图核对，别通读两份。命中率高的话 `check` 会给退出码 13
-  （= 版本修订），按「逐处替换」处理，而不是当重复内容丢掉。
+  （高度相似）。无差异就跳过，确认有变化才逐处预览并替换。
 - 脚本里裁图保存用 `PIL.Image.fromarray(crop).save(p)`；别用 `fitz.Pixmap(csRGB, IRect, bytes)`
   直接构造，新版 pymupdf 会报 `Unrecognised args`。
 - **callout 被空行截断的自检**（用 `replace` 写 callout 时最该看的）：`vaultio replace` 会自己处理——

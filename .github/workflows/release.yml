@@ -53,6 +53,17 @@ jobs:
             SKILL.md README.md CHANGELOG.md LICENSE requirements.txt \
             scripts references tests
 
+      - name: 校验候选包并在解压目录测试
+        env:
+          INGEST_STRICT_TESTS: "1"
+          TAG: ${{ steps.v.outputs.tag }}
+          ZIP: obsidian-note-ingest-${{ steps.v.outputs.ver }}.zip
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ingest-env"
+          source "$RUNNER_TEMP/ingest-env/bin/activate"
+          python -m pip install -r requirements.txt
+          python tests/verify_release.py "$TAG" "$ZIP"
+
       - name: 确保 Release 存在
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

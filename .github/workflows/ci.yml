@@ -30,5 +30,14 @@ jobs:
       - name: 语法检查
         run: python -m compileall -q scripts tests
 
+      - name: 环境检查
+        run: python scripts/doctor.py --json
+
       - name: 冒烟测试
+        env:
+          INGEST_STRICT_TESTS: "1"
+          PYTHONUTF8: "1"
         run: python tests/smoke.py
+
+      - name: 可靠性回归测试
+        run: python tests/test_reliability.py
