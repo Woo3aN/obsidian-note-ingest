@@ -76,6 +76,30 @@ class Coverage(unittest.TestCase):
         self.assertEqual(ing.audit(self.doc, BODY)["counts"]["ignored"], 1)
         self.assertTrue(ing.audit(self.doc, BODY)["ok"])
 
+    def test_info_body_distinguished_from_preview(self):
+        text = ("# A\n> [!info] 本笔记范围\n> 未来计划\n\n"
+                "> [!info]- 下次课预告\n> 暂缺证明\n"
+                "> [!info] 术语说明\n> 具体推导过程\n")
+        body = v.body_text(text)
+        index = ing.sections(text)
+        for phrase, present in [("未来计划", False), ("暂缺证明", False), ("具体推导过程", True)]:
+            self.assertEqual(phrase in body, present)
+            self.assertEqual(ing.matches(index, "# A", phrase), present)
+
+    def test_index_matches_reference(self):
+        units = ["abcdefgh1", "abcdefgh2", "另一个完整段落", "", "abcdefgh1", "!!!"]
+        drafts = ["abcdefgh3", "abcdefgh1", "段落", "", "完全不同", "另一个完整段落"]
+        for items in (units, [], list(reversed(units))):
+            for cu, score, match in v._best_matches(items, drafts):
+                expected = (0.0, "")
+                a = v._shingles(cu)
+                for old in items:
+                    b = v._shingles(old)
+                    value = len(a & b) / len(a | b) if a and b else 0
+                    if value > expected[0]:
+                        expected = (value, old)
+                self.assertEqual((score, match), expected)
+
     def test_weak_evidence_and_ambiguity(self):
         for prefix in ["### ", "> [!todo] 待学\n> ", "<!-- ", "## 相关链接\n", "## 其他\n"]:
             text = "## 幂集\n8 个子集\n" + prefix + QUOTE

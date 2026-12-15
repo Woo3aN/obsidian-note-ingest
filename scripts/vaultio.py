@@ -308,7 +308,11 @@ def which_vault_for(path: Path) -> Path:
 FENCE = re.compile(r"^\s*(```|~~~)")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 # 「占位 / 预告」类色块：块内往往列满了还没写的术语，算进正文会让查重虚高
-PLACEHOLDER_CALLOUT = re.compile(r"^\s*>\s*\[!(?:todo|info)\]", re.I)
+# 普通 info 块也会包含定义，只有标题明确表示导航或未完成时才排除块内正文。
+PLACEHOLDER_CALLOUT = re.compile(
+    r"^\s*>\s*\[!(?:todo\]|info\][+-]?\s*(?:$|.*(?:预告|待学|待补|待整理|未讲|"
+    r"尚未|未覆盖|下次课|下节课|笔记范围|本章范围|课程范围|目录|导航|相关链接)))", re.I
+)
 # 文末导航段：是进度说明，不是知识内容
 LINK_SECTION = re.compile(r"^#{1,6}\s*相关链接\s*$")
 
@@ -669,11 +673,27 @@ def _shingles(text: str, n: int = 4) -> set[str]:
     return {t[i:i + n] for i in range(len(t) - n + 1)}
 
 
-def _sim(a: str, b: str) -> float:
-    A, B = _shingles(a), _shingles(b)
-    if not A or not B:
-        return 0.0
-    return len(A & B) / len(A | B)
+def _best_matches(note_units, content_units):
+    """按共享字符片段筛选候选。Jaccard 同分时仍取原笔记最早的片段。"""
+    postings = {}
+    sizes = []
+    for idx, unit in enumerate(note_units):
+        grams = _shingles(unit)
+        sizes.append(len(grams))
+        for gram in grams:
+            postings.setdefault(gram, []).append(idx)
+    for cu in content_units:
+        grams = _shingles(cu)
+        hits = Counter(idx for gram in grams for idx in postings.get(gram, ()))
+        best, match = 0.0, ""
+        for idx in sorted(hits):
+            shared = hits[idx]
+            score = shared / (len(grams) + sizes[idx] - shared)
+            if score > best:
+                best, match = score, note_units[idx]
+                if score == 1.0:
+                    break
+        yield cu, best, match
 
 
 def _units(text: str, min_len: int = 20, win: int = 70, step: int = 35) -> list[str]:
@@ -770,7 +790,7 @@ def _fallback_keywords(text: str, topk: int) -> list[str]:
 def body_text(note_raw: str) -> str:
     """笔记里真正算「正文」的部分，用于判定某个术语是不是**实质**被覆盖了。
 
-    排除四类：**标题行**、**色块首行**、**占位 / 预告类色块（[!todo] / [!info]）的块内行**、
+    排除四类：**标题行**、**色块首行**、**占位 / 预告类色块（[!todo] 或标题明确为预告的 [!info]）的块内行**、
     **文末「相关链接」导航段**。后两类是「说了要写什么、正文却没有」的典型来源 ——
     把它们算进正文，就会让一条「待学」预告或一句「其后的 XX 待上」把术语全“覆盖”掉，
     覆盖率虚高到 80%+ 而判「不要写」。
@@ -781,15 +801,13 @@ def body_text(note_raw: str) -> str:
             in_link = bool(LINK_SECTION.match(l))
             in_ph = False
             continue
-        if PLACEHOLDER_CALLOUT.match(l):
-            in_ph = True
+        if re.match(r"^\s*>\s*\[!", l):
+            in_ph = bool(PLACEHOLDER_CALLOUT.match(l))
             continue
         if in_ph:
             if l.lstrip().startswith(">"):
                 continue
             in_ph = False
-        if re.match(r"^\s*>\s*\[!", l):        # 其余色块只排除首行
-            continue
         if in_link:
             continue
         out.append(l)
@@ -839,12 +857,7 @@ def check_duplicate(note_path: Path, content: str, threshold: float = 0.55) -> d
 
     note_units = _units(note_clean)
     content_units = _units(content_clean)
-    for cu in content_units:
-        best, match = 0.0, ""
-        for nu in note_units:
-            s = _sim(cu, nu)
-            if s > best:
-                best, match = s, nu
+    for cu, best, match in _best_matches(note_units, content_units):
         if best >= threshold:
             result["similar"].append({"ratio": best, "new": cu, "old": match})
     result["units"] = len(content_units)
