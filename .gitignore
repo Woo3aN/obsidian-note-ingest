@@ -22,3 +22,7 @@ desktop.ini
 /tmp/
 /out/
 /scratch/
+
+# 私人收录记录和默认临时清单
+.note-ingest/
+review.yaml

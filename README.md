@@ -58,6 +58,19 @@ python scripts/vaultio.py vaults
 | DOCX、TXT、SRT、VTT | 用 `extract.py` 提取，按[转写整理规则](references/transcripts.md)归并到知识点。音频需先转写 |
 | 同一 PDF 的两个版本 | 用 `pdfdiff.py` 定位改动页，再核对答案和公式 |
 
+## 追踪来源和检查遗漏
+
+整讲课件或录音与课件合并时，可以用 [知识点清单](references/coverage.md) 逐页核对定义、条件和例题。转写提取时加 `--keep-ts`。例如查询已有记录，再用一份课件及对应提取稿建立临时清单。
+
+```sh
+python scripts/ingest.py history "课程.md" --source "课件.pdf"
+python scripts/ingest.py init --source "课件.pdf" "课件提取.md" --out review.yaml
+```
+
+阅读材料并补齐 `points`，在预览和正式写入时加 `--manifest review.yaml`。未处理的位置、缺失的正文证据和未说明取舍的冲突会阻止写入。成功后可用 `history "课程.md" --topic "幂集"` 查看来源及证据行是否变化。
+
+临时清单含本机路径。持久索引位于笔记旁的 `.note-ingest/`，含文件名、主题、章节及摘要。共享库请先确认同步范围。不带清单的原命令不会创建索引。
+
 ## 手动操作示例
 
 以下命令假设当前目录是 Skill 根目录。请将材料和笔记路径替换为实际路径。保留原文件，将中间稿放在独立工作目录。
@@ -124,6 +137,7 @@ obsidian-note-ingest/
 ├── .gitattributes         强制 LF
 ├── .gitignore
 ├── references/            细节文档，按需阅读
+│   ├── coverage.md        来源、冲突和覆盖检查
 │   ├── extraction.md      提取：两条路线（文本提取 / 从 PDF 重建）
 │   ├── figures.md         配图：截取还是重画
 │   ├── transcripts.md     录音稿 / 字幕稿
@@ -133,6 +147,7 @@ obsidian-note-ingest/
 │   ├── katex_commands.json KaTeX 支持的宏 / 环境白名单（lint 查公式用）
 │   └── symbol_map.json    Adobe Symbol 字体私有区码位表（公式重建用）
 ├── scripts/               独立命令行工具（核心能力都在这，可不依赖 Agent 直接跑）
+│   ├── ingest.py          生成清单、审查正文和追溯材料
 │   ├── doctor.py          依赖诊断和安装版本检查
 │   ├── vaultio.py         ★ 核心：库发现 / 定位 / 查重 / 插入替换 / 备份回滚
 │   ├── extract.py         材料统一提取（pptx / docx / pdf / srt / vtt / txt → Markdown）
@@ -145,6 +160,7 @@ obsidian-note-ingest/
 │   ├── flatten_callouts.py 色块降级收口
 │   └── gen_katex_allowlist.py 重新生成 katex_commands.json（KaTeX 升级后跑，需 Node）
 └── tests/
+    ├── test_ingest.py     来源与知识点覆盖回归测试
     ├── smoke.py           冒烟测试
     ├── test_reliability.py 查重、并发写入、回滚等回归测试
     └── verify_release.py  校验发布包并在解压目录运行测试
@@ -155,6 +171,7 @@ obsidian-note-ingest/
 ```sh
 python tests/smoke.py
 python tests/test_reliability.py
+python tests/test_ingest.py
 ```
 
 测试使用临时目录。CI 在 Linux 和 Windows 上运行。发布流程会检查标签、版本元数据、更新日志和 ZIP 文件清单，再解压运行测试。

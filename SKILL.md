@@ -6,7 +6,7 @@ description: 把学习材料（PPT/PPTX、PDF、Word/DOCX、录音转写稿、�
 description_zh: 把课件、PDF、录音稿、字幕等学习材料整理成 Obsidian 笔记，查重后追加进课程主笔记。
 description_en: 'Turn lecture slides (PPT/PPTX), PDFs, Word/DOCX, transcripts, subtitles, or screenshots into Obsidian-formatted notes: extract, dedupe, and append into a course note or create a new one. Use when the user says "take notes", "organize this into notes", "write into Obsidian", "archive this", or sends courseware, handouts, transcripts, subtitles, or lecture screenshots to be organized.'
 category: writing
-version: 1.1.0
+version: 1.2.0
 author: Woo3aN
 agent_created: true
 ---
@@ -23,7 +23,7 @@ agent_created: true
 
 ## 0. 五分钟上手
 
-第一次用，先跑通这条最短路径：
+下面是单份短材料的基础用法。整讲、多源和修订任务按 §3 生成并使用知识点清单。
 
 ```bash
 $PY -m pip install -r requirements.txt                        # 1. 装依赖
@@ -39,6 +39,7 @@ $PY $S/obsidian_lint.py "<笔记>"                               # 6. 体检，�
 
 | 你要做的事 | 去哪 |
 |---|---|
+| 查询收录历史、合并材料、核对知识点与冲突 | [材料溯源与覆盖检查](references/coverage.md) |
 | 首次使用 / 换机器 | §2 环境；仓库文件清单见文末 |
 | 整理一份新材料 | §3 工作流（1→7 顺序走） |
 | **同一份材料出了新版**（答案版 / 修订版） | §3.4；`$S/pdfdiff.py 旧.pdf 新.pdf` 定位改动页 |
@@ -102,6 +103,8 @@ $PY $S/vaultio.py outline "<笔记路径>"       # 看标题树，决定插到�
 
 库里没有对应笔记 → 先问用户「这是 XX 的材料，库里没有对应笔记，要新建吗？」
 
+整讲、多份材料或修订任务先读 [收录清单指南](references/coverage.md)，按课程档案选择组织主线。逐份执行 `ingest.py history "<笔记>" --source "<材料>"`。原文件相同也要看笔记和证据行是否仍匹配。没有历史记录不代表没有收录。
+
 ## 3.2 提取材料
 
 ```bash
@@ -116,7 +119,11 @@ $PY $S/extract.py "<材料路径>" --stats --out "<临时文件>"
 **最容易埋雷的一步**：课件类 PPTX 用普通提取会**静默漏掉表格和公式**，而它们正是笔记的骨架。
 凡课件材料，提取后必须再跑一遍 `pptx_deep.py`（见 `references/extraction.md` 路线 A）。
 
+**整讲、多来源和修订任务**用 `ingest.py init --source "<原件>" "<提取稿>" --out review.yaml` 建清单。多份材料重复传 `--source`，转写提取加 `--keep-ts`。在临时目录保存，逐页核对实际材料，拆出条件、推导、例题、易错点和课程事务。短片段按需启用。
+
 ## 3.3 整理成笔记正文
+
+同一结论要归并来源。分别填写各处主张及取舍依据，无法核实就保留待处理，不能猜测。区分原材料、独立推导和解释性补充。成篇后从原件反查清单，把正文证据落到具体小节，主动忽略要写理由。
 
 先读 `references/note-format.md` 拿格式规范，严格按它写；**要配图再读 `references/figures.md`**
 （别凭记忆写绘图代码 —— `xlim`/`ylim` 静默裁掉图元、相对累加导致整片错位，这两条已反复踩过）。
@@ -200,6 +207,8 @@ $PY $S/vaultio.py check "<笔记>" --content-file "<整理稿>" --json
 若进程意外中断留下 `.笔记名.ingest.lock`，确认没有写入任务后才可清理。
 
 ## 3.5 写入
+
+使用清单时，下列 `new / append / insert / replace / patch` 的预览和正式写入均加 `--manifest review.yaml`。首选一次写入完整增量。未通过覆盖检查先修正；退出码 3 表示笔记已处理，仅补登记，切勿重复追加。用户要求不留索引时遵循指南中的无索引流程。
 
 **追加新内容**（原有文字一行不动）：
 
@@ -328,9 +337,11 @@ lint 会把它之后的所有内容当成代码块，标题数、表格数会**�
 只看「有没有报错」容易漏判——**先记下改动前的标题数与表格数，改完再比一遍**。
 （lint 会把 callout 里的表格和 `> ### 标题` 一并算进去。）
 
+带清单时再执行 `ingest.py audit "<笔记>" --manifest review.yaml`，确认无遗漏。只报告已核对的范围，不能将清单通过等同于语义完整。
+
 ## 3.7 汇报
 
-说清四件事：改了哪个文件、加了什么、备份在哪、怎么回滚。三五行，别写长篇报告。
+说清四件事：改了哪个文件、加了什么、备份在哪、怎么回滚。使用清单时补充新增、已有、忽略和冲突数量，以及需要复核的来源位置。
 
 ```bash
 $PY $S/vaultio.py backups "<笔记>"     # 列出备份

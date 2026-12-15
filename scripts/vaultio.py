@@ -1007,12 +1007,16 @@ def cmd_new(args) -> int:
     body = f"---\n{fm}---\n\n# {title}\n"
     if args.body_file:
         body += "\n" + read_text_any(args.body_file).strip() + "\n"
-    return _apply_change(p, before, body, "创建笔记", True, args.dry_run)
+    return _apply_change(p, before, body, "创建笔记", True, args.dry_run, args.manifest)
 
 
-def _apply_change(p, before, new_text, what, do_diff, dry_run=False):
+def _apply_change(p, before, new_text, what, do_diff, dry_run=False, manifest=None):
     old_text = decoded(before)
-    if before is not None and old_text == new_text:
+    if manifest is not None:
+        import ingest
+        doc = ingest.prepare(manifest, p, new_text, old_text)
+    unchanged = before is not None and old_text == new_text
+    if unchanged and manifest is None:
         print("[跳过] 内容未变")
         return 0
     old_errors = structural_errors(old_text) if old_text else Counter()
@@ -1024,8 +1028,22 @@ def _apply_change(p, before, new_text, what, do_diff, dry_run=False):
     if dry_run:
         print(f"[试运行] {what} → {p}（未写入、无备份）")
     else:
-        commit_bytes(p, before, new_text.encode("utf-8"))
-        print(f"[完成] {what} → {p}")
+        data = before if unchanged else new_text.encode("utf-8")
+        if unchanged:
+            print("[跳过] 内容未变")
+        else:
+            commit_bytes(p, before, data)
+            print(f"[完成] {what} → {p}")
+        if manifest is not None:
+            expected = ingest.digest(data)
+            try:
+                key = ingest.record(p, doc, expected)
+            except (ValueError, OSError, AttributeError) as exc:
+                print(f"[待补登记] 笔记已处理，请勿重复写入。{exc}", file=sys.stderr)
+                print(f'用 ingest.py audit 核对，再运行 ingest.py record "{p}" '
+                      f'--manifest "{manifest}" --expect-sha256 {expected}', file=sys.stderr)
+                return 3
+            print(f"[来源记录] {key}")
     if dry_run or (do_diff and old_text):
         d = list(difflib.unified_diff(
             old_text.splitlines(), new_text.splitlines(),
@@ -1092,7 +1110,7 @@ def cmd_insert(args) -> int:
               "想插在它之前，见 SKILL.md §3.5。", file=sys.stderr)
 
     new_text = insert_text(text, pos, content)
-    return _apply_change(p, before, new_text, what, args.diff, args.dry_run)
+    return _apply_change(p, before, new_text, what, args.diff, args.dry_run, args.manifest)
 
 
 def cmd_replace(args) -> int:
@@ -1165,7 +1183,7 @@ def cmd_replace(args) -> int:
         print("[提示] 替换发生在引用块内部，已省略分隔空行以免截断 callout")
 
     what = f"已替换第 {start + 1}–{end + 1} 行（{end - start + 1} 行 → {len(mid)} 行）"
-    rc = _apply_change(p, before, new_text, what, args.diff, args.dry_run)
+    rc = _apply_change(p, before, new_text, what, args.diff, args.dry_run, args.manifest)
     # 兜底自检：万一还有别处把 callout 截断了，当场报出来
     nw = new_text.splitlines()
     brk = [i + 1 for i, l in enumerate(nw)
@@ -1185,7 +1203,7 @@ def cmd_append(args) -> int:
     if not content.strip():
         raise ValueError("追加内容为空")
     new_text = (old.rstrip("\n") + "\n\n" + content.strip("\n") + "\n") if old else content
-    return _apply_change(p, before, new_text, f"已追加 {len(content)} 字符", args.diff, args.dry_run)
+    return _apply_change(p, before, new_text, f"已追加 {len(content)} 字符", args.diff, args.dry_run, args.manifest)
 
 
 # ---------------------------------------------------------------- 批量改动
@@ -1371,7 +1389,7 @@ def cmd_patch(args) -> int:
     for start, _, o, nw in reversed(spots):
         new_text = new_text[:start] + nw + new_text[start + len(o):]
 
-    return _apply_change(p, before, new_text, f"批量应用 {len(edits)} 处改动", args.diff, args.dry_run)
+    return _apply_change(p, before, new_text, f"批量应用 {len(edits)} 处改动", args.diff, args.dry_run, args.manifest)
 
 
 def cmd_toc(args) -> int:
@@ -1518,6 +1536,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="笔记已存在时覆盖它（默认拒绝，不覆盖）")
     p.add_argument("--dry-run", action="store_true", help="只说明会建在哪，不写入")
     p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
+    p.add_argument("--manifest", type=Path, help="收录清单，写入前检查覆盖，成功后记录来源")
     p.set_defaults(func=cmd_new)
 
     p = sub.add_parser("check", help="写入前查重：比对待写内容与笔记已有内容")
@@ -1537,6 +1556,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--diff", action="store_true", default=True)
     p.add_argument("--no-diff", dest="diff", action="store_false", help="不打印变更预览")
     p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
+    p.add_argument("--manifest", type=Path, help="收录清单，写入前检查覆盖，成功后记录来源")
     p.set_defaults(func=cmd_insert)
 
     p = sub.add_parser("append", help="追加到末尾")
@@ -1546,6 +1566,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--diff", action="store_true", default=True)
     p.add_argument("--no-diff", dest="diff", action="store_false", help="不打印变更预览")
     p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
+    p.add_argument("--manifest", type=Path, help="收录清单，写入前检查覆盖，成功后记录来源")
     p.set_defaults(func=cmd_append)
 
     p = sub.add_parser("patch", help="一次落盘多处改动（任一原文不唯一命中则整批不写）")
@@ -1555,6 +1576,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", help="只打印变更预览，不写入")
     p.add_argument("--no-diff", dest="diff", action="store_false", help="不打印变更预览")
     p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
+    p.add_argument("--manifest", type=Path, help="收录清单，写入前检查覆盖，成功后记录来源")
     p.set_defaults(func=cmd_patch)
 
     p = sub.add_parser("replace", help="替换一个内容块")
@@ -1565,6 +1587,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", help="只打印变更预览，不写入")
     p.add_argument("--diff", action="store_true", default=True)
     p.add_argument("--expect-sha256", help="预览时的原始字节摘要或 absent")
+    p.add_argument("--manifest", type=Path, help="收录清单，写入前检查覆盖，成功后记录来源")
     p.set_defaults(func=cmd_replace)
 
     p = sub.add_parser("toc", help="重建目录区（默认沿用现有排版；认不出就拒绝）")

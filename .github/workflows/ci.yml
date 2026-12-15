@@ -41,3 +41,6 @@ jobs:
 
       - name: 可靠性回归测试
         run: python tests/test_reliability.py
+
+      - name: 材料溯源与覆盖测试
+        run: python tests/test_ingest.py
