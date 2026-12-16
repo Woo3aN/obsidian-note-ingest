@@ -125,7 +125,7 @@ def sync(db, scope, rebuild=False, verify=False):
     if not version or rebuild:
         setup(db)
     cached = {r[0]: r[1:] for r in db.execute("SELECT path, stamp, sha FROM files")}
-    changed = skipped = 0
+    changed = skipped = indexed = reused = 0
     for key, path in scan(scope):
         old = cached.pop(key, None)
         mark = stamp(path)
@@ -144,17 +144,33 @@ def sync(db, scope, rebuild=False, verify=False):
             rows = sections(decoded(raw))
         except UnicodeError as exc:
             raise ValueError(f"文件不是 UTF-8，未提交本次更新：{key}") from exc
-        db.execute("DELETE FROM parts WHERE path=?", (key,))
+        # Reuse identical sections, including after insertion or reordering.
+        existing = defaultdict(list)
+        for ident, title, trail, body, line, last, end in db.execute(
+                "SELECT id,title,trail,body,line,last,tree_end FROM parts WHERE path=? ORDER BY id DESC", (key,)):
+            existing[title, trail, body].append((ident, (line, last, end)))
         db.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (key, mark, sha))
-        db.executemany("""INSERT INTO parts(path,line,last,tree_end,title,trail,body)
-                       VALUES(?,?,?,?,?,?,?)""", ((key, r["line"], r["end"], r["tree_end"],
-                       r["title"], json.dumps(r["trail"]), r["body"]) for r in rows))
+        for row in rows:
+            identity = row["title"], json.dumps(row["trail"]), row["body"]
+            position = row["line"], row["end"], row["tree_end"]
+            if existing[identity]:
+                ident, before = existing[identity].pop()
+                if position != before:
+                    db.execute("UPDATE parts SET line=?,last=?,tree_end=? WHERE id=?", (*position, ident))
+                reused += 1
+            else:
+                db.execute("INSERT INTO parts(path,line,last,tree_end,title,trail,body) VALUES(?,?,?,?,?,?,?)",
+                           (key, *position, *identity))
+                indexed += 1
+        db.executemany("DELETE FROM parts WHERE id=?",
+                       ((ident,) for group in existing.values() for ident, _ in group))
         changed += 1
     for key in cached:
         db.execute("DELETE FROM parts WHERE path=?", (key,))
         db.execute("DELETE FROM files WHERE path=?", (key,))
     db.commit()
-    return dict(updated=changed, unchanged=skipped, removed=len(cached))
+    return dict(updated=changed, unchanged=skipped, removed=len(cached),
+                indexed_sections=indexed, reused_sections=reused)
 
 
 def search(db, query, limit):
@@ -330,6 +346,9 @@ def execute(args):
         result.update(enabled=True, engine="fts5-trigram" if has_fts(db) else "sqlite-scan",
                       files=db.execute("SELECT count(*) FROM files").fetchone()[0],
                       sections=db.execute("SELECT count(*) FROM parts").fetchone()[0])
+        if args.cmd == "related":
+            from core.concepts import related
+            result["hits"] = related(db, args.query, args.synonym, args.limit)
         if args.cmd == "search":
             result["hits"] = search(db, args.query, args.limit)
         return result
@@ -338,20 +357,22 @@ def execute(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="cmd")
-    for name, help_text in (("plan", "比较目标笔记与整理稿，生成只读增量计划"),
+    for name, help_text in (("related", "按同义词和双链别名查找相关章节"), ("plan", "比较目标笔记与整理稿，生成只读增量计划"),
                             ("build", "增量建立库外索引"), ("search", "更新索引并搜索原文"),
                             ("read", "直接读取一个章节，不建索引"), ("status", "查看本机索引状态"),
                             ("clear", "移除指定范围的索引")):
         cmd = commands.add_parser(name, help=help_text)
         cmd.add_argument("scope", type=Path, help="Markdown 文件或目录路径")
-        if name in ("build", "search"):
+        if name in ("build", "search", "related"):
             cmd.add_argument("--verify", action="store_true", help="逐文件核对内容哈希")
         if name == "plan":
             cmd.add_argument("--draft", type=Path, required=True)
             cmd.add_argument("--limit", type=int, default=3, help="每段最多返回几个候选")
         elif name == "build":
             cmd.add_argument("--rebuild", action="store_true", help="重建索引")
-        elif name == "search":
+        elif name in ("search", "related"):
+            if name == "related":
+                cmd.add_argument("--synonym", action="append", default=[])
             cmd.add_argument("query", help="关键词或连续短语")
             cmd.add_argument("--limit", type=int, default=6)
         elif name == "read":

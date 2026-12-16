@@ -4,29 +4,33 @@ import json
 from pathlib import Path
 
 from core.review import audit, links
-from knowledge import scan
+from knowledge import scan, sections, changed_facts
+from core.concepts import conflicts
 
 
 def main():
     parser = argparse.ArgumentParser(description="只读审查和跨笔记链接建议")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("audit", "links"):
+    for name in ("audit", "links", "conflicts"):
         command = commands.add_parser(name)
         command.add_argument("note", type=Path)
         if name == "links":
             command.add_argument("--vault", type=Path, required=True)
+        if name != "audit":
             command.add_argument("--limit", type=int, default=10)
     args = parser.parse_args()
     try:
         note = args.note.resolve(strict=True)
         if note.suffix.lower() != ".md" or not note.is_file():
             parser.error("需要 Markdown 文件")
-        if args.command == "links":
+        if args.command != "audit" and not 1 <= args.limit <= 100:
+            parser.error("limit 范围为 1–100")
+        if args.command == "conflicts":
+            items = conflicts(note.read_text(encoding="utf-8-sig"), sections, changed_facts, args.limit)
+        elif args.command == "links":
             vault = args.vault.resolve(strict=True)
             if not vault.is_dir() or not note.is_relative_to(vault):
                 parser.error("笔记必须位于指定库内")
-            if not 1 <= args.limit <= 100:
-                parser.error("limit 范围为 1–100")
             items = links(note.read_text(encoding="utf-8-sig"), scan(vault), note, args.limit)
         else:
             items = audit(note.read_text(encoding="utf-8-sig"))

@@ -50,3 +50,6 @@ jobs:
 
       - name: 只读审查与兼容性
         run: python tests/test_review.py
+
+      - name: 章节复用与概念检索
+        run: python tests/test_concepts.py

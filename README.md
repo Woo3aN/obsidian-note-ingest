@@ -13,7 +13,11 @@
 | 整理整讲、课件与录音 | [按来源建立知识点清单](references/coverage.md) |
 | 核对某个知识点或恢复旧笔记 | [查询来源](references/coverage.md) · [恢复备份](references/pitfalls.md) |
 
-## 1.5.0 只读审查
+## 2.0.0-beta.2 试用
+
+请独立解压，保留 1.5.0 环境。`python scripts/review.py conflicts 笔记.md` 可只读核对跨章节差异。已启用库外索引时可使用 `python scripts/knowledge.py related 笔记.md 散列表 --synonym 哈希表`。更新仅重建变化的章节，详见[使用范围和限制](references/knowledge.md)。
+
+## 只读审查
 
 解压到独立目录，沿用 1.4 的依赖，在解压后的 Skill 目录执行。保留稳定版和个人库档案。
 
@@ -222,6 +226,7 @@ python tests/test_reliability.py
 python tests/test_ingest.py
 python tests/test_knowledge.py
 python tests/test_review.py
+python tests/test_concepts.py
 ```
 
 测试使用临时目录。CI 在 Linux 和 Windows 上运行。发布流程会检查标签、版本元数据、更新日志和 ZIP 文件清单，再解压运行测试。
