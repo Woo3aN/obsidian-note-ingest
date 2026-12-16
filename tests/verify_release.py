@@ -24,7 +24,7 @@ tests/test_knowledge.py tests/test_ingest.py tests/smoke.py tests/test_reliabili
 
 
 def validate(tag, archive):
-    if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-beta\.[1-9]\d*)?", tag):
+    if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-beta(?:\.[1-9]\d*)?)?", tag):
         raise ValueError("无效版本标签")
     version = tag[1:]
     if Path(archive.filename).name != f"obsidian-note-ingest-{version}.zip":
@@ -42,8 +42,13 @@ def validate(tag, archive):
             raise ValueError("仅允许发布模板档案")
         if name == "SKILL.md" and yaml.safe_load(text.split("---", 2)[1])["version"] != version:
             raise ValueError("Skill 版本不匹配")
-        if name == "CHANGELOG.md" and not re.search(r"^## \[" + re.escape(version) + r"\] - ", text, re.M):
-            raise ValueError("缺失对应版本日志")
+        if name == "CHANGELOG.md":
+            headings = [line for line in text.splitlines() if line.startswith("## [")]
+            for line in headings:
+                if not re.fullmatch(r"## \[\d+\.\d+\.\d+(?:-beta(?:\.[1-9]\d*)?)?\] - \d{4}-\d{2}-\d{2}", line):
+                    raise ValueError(f"版本标题和日期须在同一行：{line}")
+            if sum(line.startswith(f"## [{version}] - ") for line in headings) != 1:
+                raise ValueError("对应版本日志缺失或重复")
 
 
 def main(tag, path):
