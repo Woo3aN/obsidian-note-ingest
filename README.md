@@ -13,6 +13,17 @@
 | 整理整讲、课件与录音 | [按来源建立知识点清单](references/coverage.md) |
 | 核对某个知识点或恢复旧笔记 | [查询来源](references/coverage.md) · [恢复备份](references/pitfalls.md) |
 
+## 2.0.0-beta.1 试用
+
+解压到独立目录，沿用 1.4 的依赖，在解压后的 Skill 目录执行。保留稳定版和个人库档案。
+
+```bash
+python scripts/review.py audit "课程/主笔记.md"
+python scripts/review.py links "课程/主笔记.md" --vault "课程" --limit 5
+```
+
+第一条只检查指定笔记。第二条递归读取指定库的 Markdown，按文件名和标题推荐链接。两者均输出 JSON，不写入笔记或索引。[规则、限制和迁移说明](references/review.md)
+
 ## 快速开始
 
 
@@ -166,6 +177,7 @@ obsidian-note-ingest/
 ├── .gitattributes         强制 LF
 ├── .gitignore
 ├── references/            细节文档，按需阅读
+│   ├── review.md          只读审查和链接建议
 │   ├── knowledge.md       章节检索、读取和库外缓存
 │   ├── coverage.md        来源、冲突和覆盖检查
 │   ├── extraction.md      提取：两条路线（文本提取 / 从 PDF 重建）
@@ -178,6 +190,8 @@ obsidian-note-ingest/
 │   └── symbol_map.json    Adobe Symbol 字体私有区码位表（公式重建用）
 ├── scripts/               独立命令行工具（核心能力都在这，可不依赖 Agent 直接跑）
 │   ├── _common.py         文件保护、页码和代码围栏处理
+│   ├── core/              章节解析与审查规则
+│   ├── review.py          审查和链接建议
 │   ├── knowledge.py       局部读取、索引和检索
 │   ├── ingest.py          生成清单、审查正文和追溯材料
 │   ├── doctor.py          依赖诊断和安装版本检查
@@ -192,6 +206,7 @@ obsidian-note-ingest/
 │   ├── flatten_callouts.py 色块降级收口
 │   └── gen_katex_allowlist.py 重新生成 katex_commands.json（KaTeX 升级后跑，需 Node）
 └── tests/
+    ├── test_beta.py       兼容性和只读审查测试
     ├── test_knowledge.py  章节检索和缓存测试
     ├── test_ingest.py     来源与知识点覆盖回归测试
     ├── smoke.py           冒烟测试
@@ -206,6 +221,7 @@ python tests/smoke.py
 python tests/test_reliability.py
 python tests/test_ingest.py
 python tests/test_knowledge.py
+python tests/test_beta.py
 ```
 
 测试使用临时目录。CI 在 Linux 和 Windows 上运行。发布流程会检查标签、版本元数据、更新日志和 ZIP 文件清单，再解压运行测试。

@@ -13,7 +13,8 @@ import sqlite3
 import sys
 
 from _common import Fence
-from vaultio import PLACEHOLDER_CALLOUT, decoded, frontmatter_span, list_vaults, parse_headings
+from core.markdown import PLACEHOLDER_CALLOUT, sections
+from vaultio import decoded, list_vaults
 
 SCHEMA = 1
 APP_ID = 0x4F4E494B
@@ -44,29 +45,6 @@ def cache_file(scope):
             (p / ".obsidian").exists() for p in target.parents):
         raise ValueError("索引位置在笔记目录或 Obsidian 库内，请改用库外目录")
     return target
-
-
-def sections(text):
-    """正文直接归属最近标题。记下完整子树边界，避免重复索引子章节。"""
-    lines = text.splitlines()
-    start = frontmatter_span(text)[1]
-    heads = parse_headings("\n".join(lines[start:]))
-    stack, rows = [], []
-    if not heads or heads[0]["line"] > 0:
-        end = start + heads[0]["line"] if heads else len(lines)
-        if any(x.strip() for x in lines[start:end]):
-            rows.append(dict(title="", trail=[], line=start + 1, end=end, tree_end=end,
-                             body="\n".join(lines[start:end])))
-    for idx, h in enumerate(heads):
-        pos = h["line"] + start
-        while stack and stack[-1][0] >= h["level"]:
-            stack.pop()[1]["tree_end"] = pos
-        end = start + heads[idx + 1]["line"] if idx + 1 < len(heads) else len(lines)
-        row = dict(title=h["title"], trail=[r["title"] for _, r in stack],
-                   line=pos + 1, end=end, tree_end=len(lines), body="\n".join(lines[pos+1:end]))
-        stack.append((h["level"], row))
-        rows.append(row)
-    return rows
 
 
 def read_section(note, line, title, children, offset, limit, expected):

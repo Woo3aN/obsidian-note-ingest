@@ -1,0 +1,1 @@
+"""Shared note processing."""

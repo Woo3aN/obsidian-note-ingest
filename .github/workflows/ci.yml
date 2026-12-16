@@ -47,3 +47,6 @@ jobs:
 
       - name: 库外索引与章节检索
         run: python tests/test_knowledge.py
+
+      - name: 只读审查与兼容性
+        run: python tests/test_beta.py

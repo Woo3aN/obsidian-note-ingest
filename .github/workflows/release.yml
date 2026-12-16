@@ -1,14 +1,14 @@
 name: Release
 
 # 把「解压即用」的 skill zip 挂到 Release 附件上。
-# Release 不存在时会自动创建（0.x 标为 pre-release，1.0.0 起为正式版）。
+# Release 不存在时会自动创建（0.x 和 beta 标为预发布）。
 #
 # 触发方式三选一：
 #   1. 推 tag（形如 v0.2.0）—— 自动打附件
 #   2. 在网页上点 Publish release —— 自动打附件
 #   3. Actions 页手动 Run workflow（填一个**已存在**的 tag 名）
 #
-# 版本号规范见 CHANGELOG.md 开头：tag 是唯一版本来源，0.x 一律 pre-release。
+# 版本号规范见 CHANGELOG.md 开头：tag 是唯一版本来源，0.x 和 beta 一律 pre-release。
 
 on:
   push:
@@ -69,7 +69,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           PRE=""
-          case "${{ steps.v.outputs.ver }}" in 0.*) PRE="--prerelease" ;; esac
+          case "${{ steps.v.outputs.ver }}" in 0.*|*-beta.*) PRE="--prerelease --latest=false" ;; esac
           gh release view "${{ steps.v.outputs.tag }}" >/dev/null 2>&1 \
             || gh release create "${{ steps.v.outputs.tag }}" \
                  --title "${{ steps.v.outputs.ver }}" \
@@ -97,7 +97,7 @@ jobs:
           if [ -s body.md ]; then
             {
               case "$VER" in
-                0.*) echo '> ⚠️ **pre-release** —— 0.x 表示尚未稳定，接口与文件结构可能变动。'; echo '' ;;
+                0.*|*-beta.*) echo '> ⚠️ **pre-release** —— 该版本尚未稳定，接口与文件结构可能变动。'; echo '' ;;
               esac
               echo '安装：`npx skills add Woo3aN/obsidian-note-ingest`（或见 README 的三种方式）'
               echo ''
