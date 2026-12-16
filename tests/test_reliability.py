@@ -211,6 +211,31 @@ class Reliability(unittest.TestCase):
             self.cli(pdf, flag, "[1, 1]", *extra, script=name)
             self.cli(pdf, flag, "0", *extra, script=name, expect=1)
 
+    def test_math_code_delimiters(self):
+        line = r"边 `$\langle i,j\rangle$` 和 `$ (i,j)$`。"
+        self.note.write_bytes(line.encode())
+        out = json.loads(self.cli(self.note, "--math-report", "--strict", script="obsidian_lint", expect=1))
+        self.assertEqual(out["count"], 2)
+        self.assertEqual([r["suggestion"] for r in out["issues"]], [r"$\langle i,j\rangle$", "$(i,j)$"])
+        self.assertEqual(self.note.read_bytes(), line.encode())
+        self.assertIn("公式被行内代码包裹", self.cli(self.note, script="obsidian_lint"))
+
+    def test_math_code_examples(self):
+        data = "---\ntitle: '`$x$`'\n---\n`$` `$HOME` `echo $x`\n~~~\n`$x$`\n~~~\n> ~~~\n> `$y$`\n> ~~~\n$z$"
+        self.note.write_bytes(data.encode())
+        out = json.loads(self.cli(self.note, "--math-report", script="obsidian_lint"))
+        self.assertEqual((out["count"], out["formulas"]), (0, 1))
+
+    def test_math_spacing(self):
+        self.note.write_bytes(b"\\$5, $ x+1 $ and $z$\n$$\n x + y\n$$")
+        out = json.loads(self.cli(self.note, "--math-report", script="obsidian_lint"))
+        self.assertEqual(out["count"], 1)
+        self.assertEqual(out["issues"][0]["suggestion"], "$x+1$")
+
+    def test_math_following_dollar(self):
+        self.note.write_bytes(b"`$` and `$$x^2$$`\n$\\nsubset$\n")
+        self.assertIn("nsubset", self.cli(self.note, script="obsidian_lint"))
+
     def test_doctor(self):
         for bare, code in [(False, 0), (True, 2)]:
             report = self.cli("--json", script="doctor", bare=bare, expect=code)

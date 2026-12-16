@@ -6,7 +6,7 @@ description: 将课件、讲义、转写稿、字幕、截图或 Clippings 素�
 description_zh: 把课件、PDF、录音稿、字幕等学习材料整理成 Obsidian 笔记，查重后追加进课程主笔记。
 description_en: 'Turn lecture slides (PPT/PPTX), PDFs, Word/DOCX, transcripts, subtitles, or screenshots into Obsidian-formatted notes: extract, dedupe, and append into a course note or create a new one. Use when the user says "take notes", "organize this into notes", "write into Obsidian", "archive this", or sends courseware, handouts, transcripts, subtitles, or lecture screenshots to be organized.'
 category: writing
-version: 1.3.0
+version: 1.4.0
 author: Woo3aN
 agent_created: true
 ---
@@ -84,6 +84,8 @@ python scripts/obsidian_lint.py "整理稿.md"
 python scripts/vaultio.py check "课程.md" --content-file "整理稿.md" --json
 ```
 
+已有笔记再运行 `python scripts/knowledge.py plan "课程.md" --draft "整理稿.md"`。按[增量核对规则](references/knowledge.md)逐段比较条件、公式与结论，区分重复、互补、修订和冲突。先列出需要修改的章节，保护个人批注，勿自动改写命中段落。
+
 新章也要查重。先看 `requires_review`。缺少有效关键词、分词降级或纯公式时，逐段核对材料，不能仅凭退出码决定写入或跳过。
 
 | 退出码 | 正文覆盖率 | 动作 |
@@ -125,6 +127,8 @@ python scripts/ingest.py audit "课程.md" --manifest review.yaml
 ```
 
 第二条仅用于清单任务。检查新增错误，单列旧问题，按需处理警告。插图或调整围栏后对比标题数和表格数，异常下降时检查代码块。片段稿不要用独立的 `---` 起头，以免被解释为属性区。
+
+公式直接用美元符号定界，定界符内侧不留空格，不要再套反引号。发现公式原样显示时用 `obsidian_lint.py "课程.md" --math-report` 定位，逐处区分代码示例与误包公式。
 
 提示块过密时先用 `flatten_callouts.py "课程.md" --list`，再按行号或类型预览。`--plain` 会删除首行文字。清单通过仅说明所列证据存在，仍需核对实际教学内容。
 

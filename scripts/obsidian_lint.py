@@ -132,22 +132,65 @@ def find_math_spans(text: str) -> list[tuple[int, str]]:
             continue
         tex = text[start:end]
         if not is_disp and "\n" in tex:     # 行内公式不跨行
-            i = end + len(delim)
+            i = end
             continue
         spans.append((start, tex))
         i = end + len(delim)
     return spans
 
 
+INLINE_CODE = re.compile(r"(?<![`\\])(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+WRAPPED_MATH = re.compile(r"(\${1,2})([^$\n]+)\1")
+
+
+def math_source(lines):
+    """按行保留原始位置。代码示例中的美元符号不参与后续公式配对。"""
+    findings, cleaned = [], []
+    fence = Fence()
+    front = bool(lines and lines[0].strip() == "---")
+    for n, line in enumerate(lines, 1):
+        if front:
+            if n > 1 and line.strip() == "---":
+                front = False
+            cleaned.append("")
+            continue
+        bare = QUOTE_PREFIX_RE.sub("", line)
+        if fence.skip(bare, n):
+            cleaned.append("")
+            continue
+
+        def mask(m):
+            wrapped = WRAPPED_MATH.fullmatch(m[2].strip())
+            if wrapped and wrapped[2].strip():
+                delim, tex = wrapped[1], wrapped[2].strip()
+                findings.append(dict(line=n, column=m.start()+1, kind="code",
+                                     original=m[0], suggestion=delim + tex + delim))
+            return " " * len(m[0])
+
+        cleaned.append(INLINE_CODE.sub(mask, line).replace(r"\$", "  "))
+    text = "\n".join(cleaned)
+    spans = find_math_spans(text)
+    for start, tex in spans:
+        if tex.strip() and tex.strip() != tex and text[start-2:start] != "$$":
+            findings.append(dict(line=text.count("\n", 0, start)+1,
+                                 column=start - text.rfind("\n", 0, start) - 1,
+                                 kind="spacing", original="$"+tex+"$", suggestion="$"+tex.strip()+"$"))
+    findings.sort(key=lambda x: (x["line"], x["column"]))
+    return text, spans, findings
+
+
 def check_math(text: str, lines: list[str], report: Report) -> int:
     """报出 KaTeX 不认识的宏 / 环境 —— 它们会渲染成红色原文。"""
+    blanked, spans, findings = math_source(lines)
+    for item in findings:
+        cause = "公式被行内代码包裹" if item["kind"] == "code" else "行内公式首尾有空格"
+        report.warn(item["line"], f"{cause}（列 {item['column']}），若要渲染建议写成 {item['suggestion'][:90]}")
     cmd_allow, env_allow = load_math_allowlist()
     if not cmd_allow:
-        return 0
-    blanked = "\n".join(blank_code_fences(lines))
+        return len(findings)
     bad_cmds: dict[str, list[int]] = {}
     bad_envs: dict[str, list[int]] = {}
-    for pos, tex in find_math_spans(blanked):
+    for pos, tex in spans:
         ln = blanked.count("\n", 0, pos) + 1
         for m in MATH_CMD_RE.finditer(tex):
             name = "\\" + m.group(1)
@@ -165,7 +208,7 @@ def check_math(text: str, lines: list[str], report: Report) -> int:
         where = f"第 {lns[0]} 行" if len(lns) == 1 else f"共 {len(lns)} 处，首个在第 {lns[0]} 行"
         report.warn(lns[0], f"LaTeX 环境 {{{name}}} 不在 KaTeX 支持列表 → 渲染成红色原文（{where}）；"
                             f"改用 cases / aligned / matrix 等")
-    return len(bad_cmds) + len(bad_envs)
+    return len(bad_cmds) + len(bad_envs) + len(findings)
 
 
 def mask_markup(text: str) -> str:
@@ -521,9 +564,19 @@ def main() -> int:
     ap.add_argument("target", help="笔记文件或 vault 目录")
     ap.add_argument("--strict", action="store_true", help="有警告也返回非零")
     ap.add_argument("--quiet", action="store_true", help="只输出有问题的笔记")
+    ap.add_argument("--math-report", action="store_true", help="仅列出单篇笔记的公式包裹与边界空格问题（JSON）")
     args = ap.parse_args()
 
     target = Path(args.target).expanduser().resolve()
+    if args.math_report:
+        if not target.is_file():
+            ap.error("--math-report 需要一篇笔记")
+        try:
+            _, spans, findings = math_source(target.read_text(encoding="utf-8-sig").splitlines())
+        except (OSError, UnicodeError) as exc:
+            ap.error(str(exc))
+        print(json.dumps(dict(formulas=len(spans), count=len(findings), issues=findings), ensure_ascii=False))
+        return int(bool(args.strict and findings))
     files: list[Path] = []
     if target.is_dir():
         for dp, dn, fn in os.walk(target):

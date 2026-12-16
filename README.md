@@ -78,6 +78,15 @@ python scripts/knowledge.py search "课程.md" "补码"
 
 后两条命令可选。索引保存可读正文，默认放在系统本地缓存目录，不向 Markdown 添加字段。仅阅读时只用第一条。详见[分页、增量更新和缓存清理](references/knowledge.md)。
 
+## 增量核对与公式检查
+
+```sh
+python scripts/knowledge.py plan "课程.md" --draft "整理稿.md"
+python scripts/obsidian_lint.py "课程.md" --math-report
+```
+
+两条命令均只读。前者列出相似段落、位置和需核对的变化，供 Agent 判断哪些内容值得合并。后者定位被行内代码包裹的公式和多余的定界空格。审阅示例代码后再决定是否改写。详见[增量核对规则](references/knowledge.md)和[笔记格式](references/note-format.md)。
+
 ## 追踪来源和检查遗漏
 
 整讲课件或录音与课件合并时，可以用 [知识点清单](references/coverage.md) 逐页核对定义、条件和例题。转写提取时加 `--keep-ts`。例如查询已有记录，再用一份课件及对应提取稿建立临时清单。

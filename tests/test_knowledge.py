@@ -52,6 +52,48 @@ class Knowledge(unittest.TestCase):
         self.assertNotIn("Traceback", r.stderr)
         return json.loads(r.stdout) if code == 0 else r.stderr
 
+    def test_plan_read_only(self):
+        draft = self.base / "new.md"
+        draft.write_text("## 补码\n符号位与数值位。\n\n通信协议的历史沿革", encoding="utf8")
+        out = self.cli("plan", "--draft", draft, scope=self.file)
+        self.assertEqual(out["counts"], {"exact": 1, "review": 1})
+        self.assertEqual(out["items"][0]["candidates"][0]["line"], 6)
+        self.assertFalse(self.cache.exists())
+        self.assertEqual(self.file.read_bytes(), NOTE.encode())
+
+    def test_plan_changes(self):
+        draft = self.base / "draft.md"
+        old = "一棵树的每个结点至少有 2 个孩子，代价为 $x+y$。"
+        self.file.write_text(old, encoding="utf8")
+        draft.write_text(old.replace("至少有 2", "至多有 3").replace("+", "-"), encoding="utf8")
+        result = k.plan(self.file, draft)["items"][0]
+        self.assertEqual(result["action"], "verify_changes")
+        self.assertEqual(result["candidates"][0]["flags"], ["numbers", "math", "conditions"])
+
+    def test_plan_weak_hits(self):
+        draft = self.base / "draft.md"
+        self.file.write_text("# 相关链接\n新主题\n# 章节\n> [!todo] 待学\n> 新主题", encoding="utf8")
+        draft.write_text("新主题", encoding="utf8")
+        self.assertEqual(k.plan(self.file, draft)["counts"], {"new_candidate": 1})
+
+    def test_plan_preserves_blocks(self):
+        s = "## 例题\n~~~\n甲\n\n乙\n~~~\n\n$$\na\n\nb\n$$"
+        parts = list(k.passages(s))
+        self.assertEqual(len(parts), 2)
+        self.assertIn("甲\n\n乙", parts[0]["text"])
+        with self.assertRaises(ValueError):
+            list(k.passages("## 章节\n~~~\n内容"))
+
+    def test_plan_ambiguous(self):
+        self.file.write_text("# A\n相同内容\n# B\n相同内容", encoding="utf8")
+        draft = self.base / "test.md"
+        draft.write_text("相同内容", encoding="utf8")
+        report = k.plan(self.file, draft, 1)["items"][0]
+        self.assertEqual(report["action"], "review")
+        self.assertEqual(len(report["candidates"]), 1)
+        with self.assertRaises(ValueError):
+            k.plan(self.file, self.file)
+
     def test_opt_in(self):
         self.assertFalse(self.cli("status")["enabled"])
         self.cli("search", "补码", code=2)
