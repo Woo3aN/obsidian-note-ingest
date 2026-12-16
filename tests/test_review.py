@@ -111,6 +111,42 @@ class Links(unittest.TestCase):
     def test_heading_alias(self):
         self.assertFalse(self.suggest("[[算法/哈希表.md#平衡二叉树|树]] 和平衡二叉树"))
 
+    def test_yaml_list(self):
+        self.write("树.md", "---\naliases:\n  - 二叉搜索树\n---")
+        self.assertEqual(self.suggest("二叉搜索树")[0]["wiki"], "[[树|二叉搜索树]]")
+
+    def test_legacy_alias(self):
+        self.write("树.md", "---\nalias: 二叉搜索树\n---")
+        self.assertEqual(len(self.suggest("二叉搜索树")), 1)
+
+    def test_alias_conflict(self):
+        self.write("树.md", "---\naliases: [哈希表]\n---")
+        self.assertFalse(self.suggest("哈希表"))
+
+    def test_yaml_error(self):
+        self.write("搜索树.md", "---\naliases: [\n---")
+        self.assertEqual(len(self.suggest("搜索树")), 1)
+
+    def test_one_target(self):
+        self.write("搜索树.md", "---\naliases: [查找树, 查找树]\n---")
+        self.assertEqual(len(self.suggest("查找树和搜索树")), 1)
+
+    def test_overlap(self):
+        self.write("二叉树.md", "")
+        self.assertEqual(len(self.suggest("平衡二叉树")), 1)
+
+    def test_independent_occurrence(self):
+        self.write("二叉树.md", "")
+        self.assertEqual(len(self.suggest("平衡二叉树和二叉树")), 2)
+
+    def test_repeated_heading(self):
+        self.write("树.md", "# 查找树\n# 查找树")
+        self.assertFalse(self.suggest("查找树"))
+
+    def test_alias_existing(self):
+        self.write("搜索树.md", "---\naliases: [查找树]\n---")
+        self.assertFalse(self.suggest("[[搜索树]]和查找树"))
+
     def test_limit(self):
         self.assertEqual(len(self.suggest("哈希表和平衡二叉树", 1)), 1)
 

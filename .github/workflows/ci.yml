@@ -49,4 +49,4 @@ jobs:
         run: python tests/test_knowledge.py
 
       - name: 只读审查与兼容性
-        run: python tests/test_beta.py
+        run: python tests/test_review.py

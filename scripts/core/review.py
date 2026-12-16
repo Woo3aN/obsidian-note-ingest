@@ -2,8 +2,10 @@
 from collections import defaultdict
 import re
 
+import yaml
+
 from _common import Fence
-from core.markdown import HEADING, PLACEHOLDER_CALLOUT, frontmatter_span, sections
+from core.markdown import HEADING, PLACEHOLDER_CALLOUT, frontmatter_span, parse_headings
 from obsidian_lint import Report, lint_text
 
 WIKI = re.compile(r"!?\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]")
@@ -67,41 +69,81 @@ def audit(text):
     return sorted(findings, key=lambda item: item["line"])
 
 
+def aliases(header):
+    try:
+        fields = yaml.safe_load(header)
+    except (yaml.YAMLError, ValueError, RecursionError):
+        return
+    if isinstance(fields, dict):
+        for key in ("aliases", "alias"):
+            values = fields.get(key, [])
+            for value in values if isinstance(values, list) else [values]:
+                if isinstance(value, str):
+                    yield value.strip()
+
+
 def targets(files, source, body):
-    """Group by literal phrase, treating same-name targets as ambiguous."""
+    """Only keep phrases present in the source. Still check the entire scope for ambiguity."""
     candidates = defaultdict(list)
+
+    def register(term, heading=""):
+        if (3 <= len(term) <= 48 and not term.isdigit()
+                and term in body and not re.search(r"[#|\[\]^`*$\r\n]", term)
+                and term not in {"相关链接", "本章小结", "参考资料", "参考文献"}):
+            candidates[term].append((path, base, heading))
+
     for relative, path in files:
         base = relative[:-3]
         if re.search(r"[#|\[\]^\n]", base):
             continue
-        candidates[path.stem].append((path, base, ""))
-        for section in sections(path.read_text(encoding="utf-8-sig")):
-            title = section["title"]
-            if title and title != path.stem and not re.search(r"[#|\[\]^`*$]", title):
-                candidates[title].append((path, base, title))
+        text = path.read_text(encoding="utf-8-sig")
+        names = {path.stem}
+        if text.startswith("---"):
+            end = frontmatter_span(text)[1]
+            if end:
+                lines = text.splitlines()
+                names.update(aliases("\n".join(lines[1:end-1])))
+                text = "\n".join(lines[end:])
+        for name in names:
+            register(name)
+        for heading in parse_headings(text):
+            title = heading["title"]
+            if title not in names:
+                register(title, title)
     for term, entries in candidates.items():
-        if term not in body or len(entries) != 1 or not 3 <= len(term) <= 48 or term.isdigit():
-            continue
-        path, base, heading = entries[0]
-        if path != source and term not in {"相关链接", "本章小结", "参考资料", "参考文献"}:
-            yield term, base, heading
+        if len(entries) == 1 and entries[0][0] != source:
+            yield term, *entries[0][1:]
 
 
 def links(text, files, source, limit):
     rows = list(prose(text))
     linked = {ref.strip().replace(".md#", "#").removesuffix(".md").casefold()
               for _, _, refs in rows for ref in refs}
-    result = []
-    for term, base, heading in targets(files, source, "\n".join(body for _, body, _ in rows)):
+    patterns = []
+    body = "\n".join(line for _, line, _ in rows)
+    for term, base, heading in targets(files, source, body):
         suffix = "#" + heading if heading else ""
         if any((name + suffix).casefold() in linked
                for name in (base, base.split("/")[-1])):
             continue
-        boundary = r"[a-zA-Z0-9_]"
-        pattern = re.compile(r"(?<!" + boundary + ")" + re.escape(term) + "(?!" + boundary + ")")
-        for n, body, _ in rows:
-            if pattern.search(body):
-                ref = base + suffix
+        pattern = re.compile(r"(?<![a-zA-Z0-9_])" + re.escape(term) + r"(?![a-zA-Z0-9_])")
+        patterns.append((term, base + suffix, pattern))
+    patterns.sort(key=lambda item: (-len(item[0]), item[0]))
+    result, seen = [], set()
+    for n, line, _ in rows:
+        occupied = set()
+        for term, ref, pattern in patterns:
+            if term not in line:
+                continue
+            for match in pattern.finditer(line):
+                span = range(*match.span())
+                if not occupied.isdisjoint(span):
+                    continue
+                occupied.update(span)
+                if ref in seen:
+                    continue
+                seen.add(ref)
                 result.append(dict(line=n, term=term, target=ref, wiki=f"[[{ref}|{term}]]"))
-                break
-    return sorted(result, key=lambda x: (x["line"], -len(x["term"]), x["target"]))[:limit]
+                if len(result) == limit:
+                    return result
+    return result

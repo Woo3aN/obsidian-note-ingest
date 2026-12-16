@@ -13,7 +13,7 @@
 | 整理整讲、课件与录音 | [按来源建立知识点清单](references/coverage.md) |
 | 核对某个知识点或恢复旧笔记 | [查询来源](references/coverage.md) · [恢复备份](references/pitfalls.md) |
 
-## 2.0.0-beta.1 试用
+## 1.5.0 只读审查
 
 解压到独立目录，沿用 1.4 的依赖，在解压后的 Skill 目录执行。保留稳定版和个人库档案。
 
@@ -22,7 +22,7 @@ python scripts/review.py audit "课程/主笔记.md"
 python scripts/review.py links "课程/主笔记.md" --vault "课程" --limit 5
 ```
 
-第一条只检查指定笔记。第二条递归读取指定库的 Markdown，按文件名和标题推荐链接。两者均输出 JSON，不写入笔记或索引。[规则、限制和迁移说明](references/review.md)
+第一条只检查指定笔记。第二条递归读取指定库的 Markdown，按文件名、别名和标题推荐链接。两者均输出 JSON，不写入笔记或索引。[规则、限制和迁移说明](references/review.md)
 
 ## 快速开始
 
@@ -206,7 +206,7 @@ obsidian-note-ingest/
 │   ├── flatten_callouts.py 色块降级收口
 │   └── gen_katex_allowlist.py 重新生成 katex_commands.json（KaTeX 升级后跑，需 Node）
 └── tests/
-    ├── test_beta.py       兼容性和只读审查测试
+    ├── test_review.py       兼容性和只读审查测试
     ├── test_knowledge.py  章节检索和缓存测试
     ├── test_ingest.py     来源与知识点覆盖回归测试
     ├── smoke.py           冒烟测试
@@ -221,7 +221,7 @@ python tests/smoke.py
 python tests/test_reliability.py
 python tests/test_ingest.py
 python tests/test_knowledge.py
-python tests/test_beta.py
+python tests/test_review.py
 ```
 
 测试使用临时目录。CI 在 Linux 和 Windows 上运行。发布流程会检查标签、版本元数据、更新日志和 ZIP 文件清单，再解压运行测试。
