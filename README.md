@@ -66,6 +66,18 @@ python scripts/vaultio.py vaults
 | DOCX、TXT、SRT、VTT | 用 `extract.py` 提取，按[转写整理规则](references/transcripts.md)归并到知识点。音频需先转写 |
 | 同一 PDF 的两个版本 | 用 `pdfdiff.py` 定位改动页，再核对答案和公式 |
 
+## 长笔记按章节读取
+
+已知标题时直接阅读，无需创建缓存。需要频繁检索时，明确选择单篇笔记或目录，按需构建本机索引。
+
+```sh
+python scripts/knowledge.py read "课程.md" --title "补码" --children
+python scripts/knowledge.py build "课程.md"
+python scripts/knowledge.py search "课程.md" "补码"
+```
+
+后两条命令可选。索引保存可读正文，默认放在系统本地缓存目录，不向 Markdown 添加字段。仅阅读时只用第一条。详见[分页、增量更新和缓存清理](references/knowledge.md)。
+
 ## 追踪来源和检查遗漏
 
 整讲课件或录音与课件合并时，可以用 [知识点清单](references/coverage.md) 逐页核对定义、条件和例题。转写提取时加 `--keep-ts`。例如查询已有记录，再用一份课件及对应提取稿建立临时清单。
@@ -145,6 +157,7 @@ obsidian-note-ingest/
 ├── .gitattributes         强制 LF
 ├── .gitignore
 ├── references/            细节文档，按需阅读
+│   ├── knowledge.md       章节检索、读取和库外缓存
 │   ├── coverage.md        来源、冲突和覆盖检查
 │   ├── extraction.md      提取：两条路线（文本提取 / 从 PDF 重建）
 │   ├── figures.md         配图：截取还是重画
@@ -156,6 +169,7 @@ obsidian-note-ingest/
 │   └── symbol_map.json    Adobe Symbol 字体私有区码位表（公式重建用）
 ├── scripts/               独立命令行工具（核心能力都在这，可不依赖 Agent 直接跑）
 │   ├── _common.py         文件保护、页码和代码围栏处理
+│   ├── knowledge.py       局部读取、索引和检索
 │   ├── ingest.py          生成清单、审查正文和追溯材料
 │   ├── doctor.py          依赖诊断和安装版本检查
 │   ├── vaultio.py         ★ 核心：库发现 / 定位 / 查重 / 插入替换 / 备份回滚
@@ -169,6 +183,7 @@ obsidian-note-ingest/
 │   ├── flatten_callouts.py 色块降级收口
 │   └── gen_katex_allowlist.py 重新生成 katex_commands.json（KaTeX 升级后跑，需 Node）
 └── tests/
+    ├── test_knowledge.py  章节检索和缓存测试
     ├── test_ingest.py     来源与知识点覆盖回归测试
     ├── smoke.py           冒烟测试
     ├── test_reliability.py 查重、并发写入、回滚等回归测试
@@ -181,6 +196,7 @@ obsidian-note-ingest/
 python tests/smoke.py
 python tests/test_reliability.py
 python tests/test_ingest.py
+python tests/test_knowledge.py
 ```
 
 测试使用临时目录。CI 在 Linux 和 Windows 上运行。发布流程会检查标签、版本元数据、更新日志和 ZIP 文件清单，再解压运行测试。

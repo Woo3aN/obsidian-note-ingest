@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from _common import Fence
+from _common import Fence, skill_version
 from collections import Counter
 from datetime import datetime, timezone
 import hashlib
@@ -277,7 +277,7 @@ def record(note, doc, expected):
         read_index(dest)
         return key
     root.mkdir(parents=True, exist_ok=True)
-    payload.update(id=key, recorded_at=datetime.now(timezone.utc).isoformat(), version="1.2.0")
+    payload.update(id=key, recorded_at=datetime.now(timezone.utc).isoformat(), version=skill_version())
     with tempfile.NamedTemporaryFile(dir=root, delete=False) as f:
         tmp = Path(f.name)
         try:

@@ -89,8 +89,11 @@ def find_vaults_json() -> Path | None:
     """返回本机实际存在的 obsidian.json；一个都没有时返回 None。"""
     for d in obsidian_config_candidates():
         p = d / "obsidian.json"
-        if p.exists():
-            return p
+        try:
+            if p.is_file():
+                return p
+        except PermissionError:
+            continue
     return None
 
 

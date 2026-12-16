@@ -44,3 +44,6 @@ jobs:
 
       - name: 材料溯源与覆盖测试
         run: python tests/test_ingest.py
+
+      - name: 库外索引与章节检索
+        run: python tests/test_knowledge.py

@@ -12,13 +12,13 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "obsidian-note-ingest/"
 FILES = set("""SKILL.md README.md CHANGELOG.md LICENSE requirements.txt
-references/coverage.md references/extraction.md references/figures.md references/katex_commands.json
+references/knowledge.md references/coverage.md references/extraction.md references/figures.md references/katex_commands.json
 references/note-format.md references/pitfalls.md references/symbol_map.json
 references/transcripts.md references/vault-profile.md
-scripts/_common.py scripts/ingest.py scripts/doctor.py scripts/extract.py scripts/flatten_callouts.py scripts/gen_katex_allowlist.py
+scripts/knowledge.py scripts/_common.py scripts/ingest.py scripts/doctor.py scripts/extract.py scripts/flatten_callouts.py scripts/gen_katex_allowlist.py
 scripts/obsidian_lint.py scripts/pdf_layout.py scripts/pdf_panels.py scripts/pdfdiff.py
 scripts/pptx_deep.py scripts/renderpages.py scripts/vaultio.py
-tests/test_ingest.py tests/smoke.py tests/test_reliability.py tests/verify_release.py""".split())
+tests/test_knowledge.py tests/test_ingest.py tests/smoke.py tests/test_reliability.py tests/verify_release.py""".split())
 
 
 def validate(tag, archive):
@@ -50,7 +50,7 @@ def main(tag, path):
             validate(tag, archive)
             archive.extractall(tmp)
         env = dict(os.environ, INGEST_STRICT_TESTS="1", PYTHONUTF8="1")
-        for script in ("scripts/doctor.py", "tests/smoke.py", "tests/test_reliability.py", "tests/test_ingest.py"):
+        for script in ("scripts/doctor.py", "tests/smoke.py", "tests/test_reliability.py", "tests/test_ingest.py", "tests/test_knowledge.py"):
             subprocess.run([sys.executable, script], cwd=Path(tmp) / PREFIX, env=env, check=True)
 
 

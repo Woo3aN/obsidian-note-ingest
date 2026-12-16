@@ -8,6 +8,8 @@ import re
 import sys
 from pathlib import Path
 
+from _common import skill_version
+
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = {"python-pptx": "pptx", "python-docx": "docx", "Pillow": "PIL",
            "PyYAML": "yaml", "markdown-it-py": "markdown_it"}
@@ -19,8 +21,6 @@ FEATURES = {
 
 
 def inspect_install():
-    meta = (ROOT / "SKILL.md").read_text(encoding="utf-8-sig").split("---", 2)[1]
-    version = re.search(r"^version:\s*(\S+)", meta, re.M)
     deps = {}
     for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines():
         match = re.match(r"([\w-]+)>=(\d+(?:\.\d+)*)", line)
@@ -43,7 +43,7 @@ def inspect_install():
     for name, packages in FEATURES.items():
         available = all(deps.get(pkg) for pkg in packages)
         features[name] = "可用" if available else ("降级" if name in ("查重", "强调检查") else "不可用")
-    return dict(version=version[1] if version else None, version_source="SKILL.md",
+    return dict(version=skill_version(), version_source="SKILL.md",
                 python=platform.python_version(), interpreter=Path(sys.executable).name,
                 dependencies=deps, features=features)
 

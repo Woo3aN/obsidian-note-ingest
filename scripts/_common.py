@@ -58,3 +58,14 @@ class Fence:
 
     def skip(self, line, number):
         return self.boundary(line, number) or bool(self.marker)
+
+def skill_version():
+    """读取安装包元数据，避免生成记录时另存一份版本常量。"""
+    path = Path(__file__).resolve().parents[1] / "SKILL.md"
+    if not path.is_file():
+        return None
+    parts = path.read_text(encoding="utf-8-sig").split("---", 2)
+    if len(parts) != 3:
+        return None
+    match = re.search(r"^version:\s*(\S+)", parts[1], re.M)
+    return match[1] if match else None
