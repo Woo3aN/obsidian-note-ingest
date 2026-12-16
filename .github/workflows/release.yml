@@ -69,7 +69,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           PRE=""
-          case "${{ steps.v.outputs.ver }}" in 0.*|*-beta.*) PRE="--prerelease --latest=false" ;; esac
+          case "${{ steps.v.outputs.ver }}" in 0.*|*-beta|*-beta.*) PRE="--prerelease --latest=false" ;; esac
           gh release view "${{ steps.v.outputs.tag }}" >/dev/null 2>&1 \
             || gh release create "${{ steps.v.outputs.tag }}" \
                  --title "${{ steps.v.outputs.ver }}" \
@@ -97,9 +97,9 @@ jobs:
           if [ -s body.md ]; then
             {
               case "$VER" in
-                0.*|*-beta.*) echo '> ⚠️ **pre-release** —— 该版本尚未稳定，接口与文件结构可能变动。'; echo '' ;;
+                0.*|*-beta|*-beta.*) echo '> ⚠️ **pre-release** —— 该版本尚未稳定，接口与文件结构可能变动。'; echo ''; echo "请下载本页附件 obsidian-note-ingest-${VER}.zip，解压至独立目录试用。" ;;
+                *) echo '安装：`npx skills add Woo3aN/obsidian-note-ingest`（或见 README 的三种方式）' ;;
               esac
-              echo '安装：`npx skills add Woo3aN/obsidian-note-ingest`（或见 README 的三种方式）'
               echo ''
               cat body.md
             } > release-notes.md
