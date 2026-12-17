@@ -6,7 +6,7 @@ description: 将课件、讲义、转写稿、字幕、截图或 Clippings 素�
 description_zh: 把课件、PDF、录音稿、字幕等学习材料整理成 Obsidian 笔记，查重后追加进课程主笔记。
 description_en: 'Turn lecture slides (PPT/PPTX), PDFs, Word/DOCX, transcripts, subtitles, or screenshots into Obsidian-formatted notes: extract, dedupe, and append into a course note or create a new one. Use when the user says "take notes", "organize this into notes", "write into Obsidian", "archive this", or sends courseware, handouts, transcripts, subtitles, or lecture screenshots to be organized.'
 category: writing
-version: 2.0.0-beta
+version: 2.0.0-beta.1
 author: Woo3aN
 agent_created: true
 ---
@@ -88,7 +88,7 @@ python scripts/obsidian_lint.py "整理稿.md"
 python scripts/vaultio.py check "课程.md" --content-file "整理稿.md" --json
 ```
 
-已有笔记再运行 `python scripts/knowledge.py plan "课程.md" --draft "整理稿.md"`。按[增量核对规则](references/knowledge.md)逐段比较条件、公式与结论，区分重复、互补、修订和冲突。先列出需要修改的章节，保护个人批注，勿自动改写命中段落。
+已有笔记再运行 `python scripts/knowledge.py plan "课程.md" --draft "整理稿.md"`。用户已选择本机向量检索时可改用 [hybrid.py --draft](references/hybrid.md)，保留原有逐段比对并增加相关章节。建议分类不直接决定写入或跳过。按[增量核对规则](references/knowledge.md)逐段比较条件、公式与结论，区分重复、互补、修订和冲突。先列出需要修改的章节，保护个人批注，勿自动改写命中段落。
 
 新章也要查重。先看 `requires_review`。缺少有效关键词、分词降级或纯公式时，逐段核对材料，不能仅凭退出码决定写入或跳过。
 

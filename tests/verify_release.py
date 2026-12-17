@@ -12,6 +12,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "obsidian-note-ingest/"
 FILES = set("""SKILL.md README.md CHANGELOG.md LICENSE requirements.txt
+scripts/hybrid.py scripts/core/vectors.py tests/test_hybrid.py references/hybrid.md
 scripts/core/concepts.py tests/test_concepts.py
 references/review.md scripts/review.py scripts/core/__init__.py scripts/core/markdown.py scripts/core/review.py tests/test_review.py
 references/knowledge.md references/coverage.md references/extraction.md references/figures.md references/katex_commands.json
@@ -57,7 +58,7 @@ def main(tag, path):
             validate(tag, archive)
             archive.extractall(tmp)
         env = dict(os.environ, INGEST_STRICT_TESTS="1", PYTHONUTF8="1")
-        for script in ("scripts/doctor.py", "tests/smoke.py", "tests/test_reliability.py", "tests/test_ingest.py", "tests/test_knowledge.py", "tests/test_review.py", "tests/test_concepts.py"):
+        for script in ("scripts/doctor.py", "tests/smoke.py", "tests/test_reliability.py", "tests/test_ingest.py", "tests/test_knowledge.py", "tests/test_review.py", "tests/test_concepts.py", "tests/test_hybrid.py"):
             subprocess.run([sys.executable, script], cwd=Path(tmp) / PREFIX, env=env, check=True)
 
 

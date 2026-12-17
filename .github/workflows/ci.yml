@@ -53,3 +53,6 @@ jobs:
 
       - name: 章节复用与概念检索
         run: python tests/test_concepts.py
+
+      - name: 本机混合检索与向量缓存（模拟服务）
+        run: python tests/test_hybrid.py

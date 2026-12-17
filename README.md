@@ -13,7 +13,9 @@
 | 整理整讲、课件与录音 | [按来源建立知识点清单](references/coverage.md) |
 | 核对某个知识点或恢复旧笔记 | [查询来源](references/coverage.md) · [恢复备份](references/pitfalls.md) |
 
-## 2.0.0-beta 试用
+## 2.0.0-beta.1 试用
+
+单篇笔记可直接运行 `python scripts/hybrid.py 笔记.md --query "二分查找" --synonym "折半查找"`。默认离线匹配关键词和别名。选择 `--mode hybrid` 后增加本机 Ollama 的 Qwen3 向量检索，`--draft 整理稿.md` 可生成分段查重建议。详见[混合检索与缓存](references/hybrid.md)。
 
 请独立解压，保留 1.5.0 环境。`python scripts/review.py conflicts 笔记.md` 可只读核对跨章节差异。已启用库外索引时可使用 `python scripts/knowledge.py related 笔记.md 散列表 --synonym 哈希表`。更新仅重建变化的章节，详见[使用范围和限制](references/knowledge.md)。
 
@@ -182,6 +184,7 @@ obsidian-note-ingest/
 ├── .gitignore
 ├── references/            细节文档，按需阅读
 │   ├── review.md          只读审查和链接建议
+│   ├── hybrid.md          可选本机模型和分段复核
 │   ├── knowledge.md       章节检索、读取和库外缓存
 │   ├── coverage.md        来源、冲突和覆盖检查
 │   ├── extraction.md      提取：两条路线（文本提取 / 从 PDF 重建）
@@ -196,6 +199,7 @@ obsidian-note-ingest/
 │   ├── _common.py         文件保护、页码和代码围栏处理
 │   ├── core/              章节解析与审查规则
 │   ├── review.py          审查和链接建议
+│   ├── hybrid.py          单篇混合检索与查重建议
 │   ├── knowledge.py       局部读取、索引和检索
 │   ├── ingest.py          生成清单、审查正文和追溯材料
 │   ├── doctor.py          依赖诊断和安装版本检查
@@ -210,6 +214,7 @@ obsidian-note-ingest/
 │   ├── flatten_callouts.py 色块降级收口
 │   └── gen_katex_allowlist.py 重新生成 katex_commands.json（KaTeX 升级后跑，需 Node）
 └── tests/
+    ├── test_hybrid.py     检索、缓存和降级测试
     ├── test_review.py       兼容性和只读审查测试
     ├── test_knowledge.py  章节检索和缓存测试
     ├── test_ingest.py     来源与知识点覆盖回归测试
@@ -227,6 +232,7 @@ python tests/test_ingest.py
 python tests/test_knowledge.py
 python tests/test_review.py
 python tests/test_concepts.py
+python tests/test_hybrid.py
 ```
 
 测试使用临时目录。CI 在 Linux 和 Windows 上运行。发布流程会检查标签、版本元数据、更新日志和 ZIP 文件清单，再解压运行测试。
