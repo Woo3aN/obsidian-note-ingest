@@ -248,6 +248,20 @@ def changed_facts(old, new):
     return flags
 
 
+def comparable(old, new):
+    """Shared TeX commands alone do not establish a common claim."""
+    def prose(text):
+        return re.sub(r"[^a-zA-Z\u3400-\u9fff]", "", re.sub(r"\$\$.*?\$\$|\$[^$\n]*\$", "", text, flags=re.S))
+
+    a, b = prose(old), prose(new)
+    if min(len(a), len(b)) >= 3:
+        return bool(grams(a) & grams(b))
+
+    def shape(text):
+        return re.sub(r"\s+|\$|\\(?:quad|qquad|,|;)", "", re.sub(r"\d+(?:\.\d+)?", "N", text))
+    return bool(shape(old)) and shape(old) == shape(new)
+
+
 def plan(note, draft, limit=3):
     """全文只在本地内存中比对。给 Agent 返回短摘录和位置，不自动写入。"""
     if note == draft.resolve() or note.samefile(draft):
@@ -285,12 +299,14 @@ def plan(note, draft, limit=3):
             old = prior[idx]
             candidates.append(dict(title=old["title"], line=old["line"], end=old["end"],
                                    heading=old["heading"], excerpt=old["text"][:180],
-                                   similarity=round(score, 4), flags=changed_facts(old["text"], text)))
+                                   similarity=round(score, 4), flags=changed_facts(old["text"], text),
+                                   comparable=bool(old["title"] and old["title"] == part["title"])
+                                   or comparable(old["text"], text)))
         if same:
             action = "exact" if len(same) == 1 and (not part["title"] or same[0] in matching_titles) else "review"
         elif not candidates:
             action = "new_candidate"
-        elif candidates[0]["flags"] and candidates[0]["similarity"] >= .4:
+        elif candidates[0]["comparable"] and candidates[0]["flags"] and candidates[0]["similarity"] >= .4:
             action = "verify_changes"
         else:
             action = "review"

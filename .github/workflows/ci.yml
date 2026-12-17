@@ -56,3 +56,6 @@ jobs:
 
       - name: 本机混合检索与向量缓存（模拟服务）
         run: python tests/test_hybrid.py
+
+      - name: 公式、来源和课程进度
+        run: python tests/test_quality.py

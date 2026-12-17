@@ -13,7 +13,9 @@
 | 整理整讲、课件与录音 | [按来源建立知识点清单](references/coverage.md) |
 | 核对某个知识点或恢复旧笔记 | [查询来源](references/coverage.md) · [恢复备份](references/pitfalls.md) |
 
-## 2.0.0-beta.1 试用
+## 2.0.0-beta.2 试用
+
+`obsidian_lint.py --math-report` 增加损坏转义、花括号、环境和表格公式检查，可选本机 KaTeX。`ingest.py progress` 按已核对的材料清单报告课程进度、超出范围的主题和来源差异。见[命令示例与适用范围](references/quality.md)。
 
 单篇笔记可直接运行 `python scripts/hybrid.py 笔记.md --query "二分查找" --synonym "折半查找"`。默认离线匹配关键词和别名。选择 `--mode hybrid` 后增加本机 Ollama 的 Qwen3 向量检索，`--draft 整理稿.md` 可生成分段查重建议。详见[混合检索与缓存](references/hybrid.md)。
 
@@ -184,6 +186,7 @@ obsidian-note-ingest/
 ├── .gitignore
 ├── references/            细节文档，按需阅读
 │   ├── review.md          只读审查和链接建议
+│   ├── quality.md         课堂边界与公式检查
 │   ├── hybrid.md          可选本机模型和分段复核
 │   ├── knowledge.md       章节检索、读取和库外缓存
 │   ├── coverage.md        来源、冲突和覆盖检查
@@ -214,6 +217,7 @@ obsidian-note-ingest/
 │   ├── flatten_callouts.py 色块降级收口
 │   └── gen_katex_allowlist.py 重新生成 katex_commands.json（KaTeX 升级后跑，需 Node）
 └── tests/
+    ├── test_quality.py    课堂边界、公式和差异测试
     ├── test_hybrid.py     检索、缓存和降级测试
     ├── test_review.py       兼容性和只读审查测试
     ├── test_knowledge.py  章节检索和缓存测试
@@ -233,6 +237,7 @@ python tests/test_knowledge.py
 python tests/test_review.py
 python tests/test_concepts.py
 python tests/test_hybrid.py
+python tests/test_quality.py
 ```
 
 测试使用临时目录。CI 在 Linux 和 Windows 上运行。发布流程会检查标签、版本元数据、更新日志和 ZIP 文件清单，再解压运行测试。

@@ -6,7 +6,7 @@ description: 将课件、讲义、转写稿、字幕、截图或 Clippings 素�
 description_zh: 把课件、PDF、录音稿、字幕等学习材料整理成 Obsidian 笔记，查重后追加进课程主笔记。
 description_en: 'Turn lecture slides (PPT/PPTX), PDFs, Word/DOCX, transcripts, subtitles, or screenshots into Obsidian-formatted notes: extract, dedupe, and append into a course note or create a new one. Use when the user says "take notes", "organize this into notes", "write into Obsidian", "archive this", or sends courseware, handouts, transcripts, subtitles, or lecture screenshots to be organized.'
 category: writing
-version: 2.0.0-beta.1
+version: 2.0.0-beta.2
 author: Woo3aN
 agent_created: true
 ---
@@ -42,6 +42,8 @@ python scripts/vaultio.py vaults
 诊断退出码 0 表示可用，1 表示部分降级，2 表示有功能不可用。先检查当前任务涉及的功能。安装依赖和自定义 `OBSIDIAN_CONFIG_DIR` 的方法见 README。
 
 ## 3. 收录流程
+
+多来源续写时，按[课堂进度与公式核对](references/quality.md)检查清单中的授课边界和来源差异。最后关联页仅供定位，不能代替实际课堂进度。
 
 跨章核对可运行 `review.py conflicts`。仅对用户已启用索引的范围使用 `knowledge.py related`，按[章节检索](references/knowledge.md)复核命中。链接别名、条件差异均属线索，须查原文。
 

@@ -143,6 +143,9 @@ INLINE_CODE = re.compile(r"(?<![`\\])(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 WRAPPED_MATH = re.compile(r"(\${1,2})([^$\n]+)\1")
 
 
+from core.formulas import CAUSES, repair_view, structural, render
+
+
 def math_source(lines):
     """按行保留原始位置。代码示例中的美元符号不参与后续公式配对。"""
     findings, cleaned = [], []
@@ -168,8 +171,9 @@ def math_source(lines):
             return " " * len(m[0])
 
         cleaned.append(INLINE_CODE.sub(mask, line).replace(r"\$", "  "))
-    text = "\n".join(cleaned)
+    text = repair_view(cleaned, findings)
     spans = find_math_spans(text)
+    structural(text, spans, findings)
     for start, tex in spans:
         if tex.strip() and tex.strip() != tex and text[start-2:start] != "$$":
             findings.append(dict(line=text.count("\n", 0, start)+1,
@@ -183,8 +187,8 @@ def check_math(text: str, lines: list[str], report: Report) -> int:
     """报出 KaTeX 不认识的宏 / 环境 —— 它们会渲染成红色原文。"""
     blanked, spans, findings = math_source(lines)
     for item in findings:
-        cause = "公式被行内代码包裹" if item["kind"] == "code" else "行内公式首尾有空格"
-        report.warn(item["line"], f"{cause}（列 {item['column']}），若要渲染建议写成 {item['suggestion'][:90]}")
+        cause = CAUSES[item["kind"]]
+        report.warn(item["line"], f"{cause}（列 {item['column']}），建议： {item['suggestion'][:90]}")
     cmd_allow, env_allow = load_math_allowlist()
     if not cmd_allow:
         return len(findings)
@@ -564,15 +568,24 @@ def main() -> int:
     ap.add_argument("target", help="笔记文件或 vault 目录")
     ap.add_argument("--strict", action="store_true", help="有警告也返回非零")
     ap.add_argument("--quiet", action="store_true", help="只输出有问题的笔记")
-    ap.add_argument("--math-report", action="store_true", help="仅列出单篇笔记的公式包裹与边界空格问题（JSON）")
+    ap.add_argument("--math-report", action="store_true", help="只读检查单篇笔记的公式格式、转义和结构（JSON）")
+    ap.add_argument("--katex", type=Path, help="配合 --math-report 使用，指定可信的本地 katex.js")
     args = ap.parse_args()
+    if args.katex and not args.math_report:
+        ap.error("--katex 需要 --math-report")
 
     target = Path(args.target).expanduser().resolve()
     if args.math_report:
         if not target.is_file():
             ap.error("--math-report 需要一篇笔记")
         try:
-            _, spans, findings = math_source(target.read_text(encoding="utf-8-sig").splitlines())
+            text, spans, findings = math_source(target.read_text(encoding="utf-8-sig").splitlines())
+            if args.katex:
+                import subprocess
+                try:
+                    findings += render(text, spans, args.katex)
+                except (ValueError, subprocess.TimeoutExpired) as exc:
+                    ap.error(str(exc))
         except (OSError, UnicodeError) as exc:
             ap.error(str(exc))
         print(json.dumps(dict(formulas=len(spans), count=len(findings), issues=findings), ensure_ascii=False))

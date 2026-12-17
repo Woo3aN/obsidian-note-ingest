@@ -340,7 +340,7 @@ def main():
     init = commands.add_parser("init", help="从材料和对应提取稿生成待核对清单")
     init.add_argument("--source", nargs=2, action="append", required=True, metavar=("材料", "提取稿"))
     init.add_argument("--out", type=Path, required=True)
-    for cmd in ("audit", "record", "history"):
+    for cmd in ("audit", "record", "history", "progress"):
         parser = commands.add_parser(cmd)
         parser.add_argument("note", type=Path)
         if cmd == "history":
@@ -348,6 +348,10 @@ def main():
             parser.add_argument("--topic")
         else:
             parser.add_argument("--manifest", type=Path, required=True)
+            if cmd == "progress":
+                parser.add_argument("--courseware", default="S1")
+                parser.add_argument("--transcript", default="S2")
+                parser.add_argument("--through", help="已确认的课件截止编号，例如 S1.25")
             if cmd == "record":
                 parser.add_argument("--expect-sha256", required=True)
     args = ap.parse_args()
@@ -362,6 +366,13 @@ def main():
             raw = note.read_bytes()
             result = audit(doc, raw.decode("utf-8-sig"))
             result["sha256"] = digest(raw)
+            if args.cmd == "progress":
+                from core.course import progress
+                data = progress(doc, units(doc["sources"]), args.courseware, args.transcript, args.through)
+                result["progress"] = data
+                if data["beyond_confirmed"]:
+                    result["issues"].append("存在超过已确认授课范围的新增主题，请核实")
+                    result["ok"] = False
             if args.cmd == "record" and result["ok"]:
                 result["id"] = record(note, doc, args.expect_sha256)
     print(json.dumps(result, ensure_ascii=False, indent=2))

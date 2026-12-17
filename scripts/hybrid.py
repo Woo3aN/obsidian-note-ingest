@@ -62,7 +62,7 @@ def classify(item, hits):
     top = next(iter(item["candidates"]), None)
     if top and top["similarity"] == 1 and not top["flags"]:
         return "uncertain"
-    if top and top["similarity"] >= .55 and top["flags"]:
+    if top and top["similarity"] >= .55 and top["flags"] and top.get("comparable", True):
         return "conflict"
     if top and not top["flags"] and top["similarity"] >= .55 and top["title"] == item["title"]:
         return "supplement"
