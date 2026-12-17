@@ -59,3 +59,6 @@ jobs:
 
       - name: 公式、来源和课程进度
         run: python tests/test_quality.py
+
+      - name: 图片比对与中文检索
+        run: python tests/test_media.py

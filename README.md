@@ -13,7 +13,9 @@
 | 整理整讲、课件与录音 | [按来源建立知识点清单](references/coverage.md) |
 | 核对某个知识点或恢复旧笔记 | [查询来源](references/coverage.md) · [恢复备份](references/pitfalls.md) |
 
-## 2.0.0-beta.2 试用
+## 2.0.0-rc.1 试用
+
+独立图片不再按附件路径比对正文。`knowledge.py plan` 和 `hybrid.py --draft` 可加 `--image-hashes` 验证本地图片内容。基础检索在整句未命中时可返回中文片段候选。见[使用说明和升级方法](references/hybrid.md)。
 
 `obsidian_lint.py --math-report` 增加损坏转义、花括号、环境和表格公式检查，可选本机 KaTeX。`ingest.py progress` 按已核对的材料清单报告课程进度、超出范围的主题和来源差异。见[命令示例与适用范围](references/quality.md)。
 
@@ -217,6 +219,7 @@ obsidian-note-ingest/
 │   ├── flatten_callouts.py 色块降级收口
 │   └── gen_katex_allowlist.py 重新生成 katex_commands.json（KaTeX 升级后跑，需 Node）
 └── tests/
+    ├── test_media.py      图片比对和中文查询测试
     ├── test_quality.py    课堂边界、公式和差异测试
     ├── test_hybrid.py     检索、缓存和降级测试
     ├── test_review.py       兼容性和只读审查测试
@@ -238,6 +241,7 @@ python tests/test_review.py
 python tests/test_concepts.py
 python tests/test_hybrid.py
 python tests/test_quality.py
+python tests/test_media.py
 ```
 
 测试使用临时目录。CI 在 Linux 和 Windows 上运行。发布流程会检查标签、版本元数据、更新日志和 ZIP 文件清单，再解压运行测试。

@@ -12,6 +12,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "obsidian-note-ingest/"
 FILES = set("""SKILL.md README.md CHANGELOG.md LICENSE requirements.txt
+scripts/core/media.py scripts/core/planning.py tests/test_media.py
 scripts/core/course.py scripts/core/formulas.py tests/test_quality.py references/quality.md
 scripts/hybrid.py scripts/core/vectors.py tests/test_hybrid.py references/hybrid.md
 scripts/core/concepts.py tests/test_concepts.py
@@ -26,7 +27,7 @@ tests/test_knowledge.py tests/test_ingest.py tests/smoke.py tests/test_reliabili
 
 
 def validate(tag, archive):
-    if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-beta(?:\.[1-9]\d*)?)?", tag):
+    if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-beta(?:\.[1-9]\d*)?|-rc\.[1-9]\d*)?", tag):
         raise ValueError("无效版本标签")
     version = tag[1:]
     if Path(archive.filename).name != f"obsidian-note-ingest-{version}.zip":
@@ -47,7 +48,7 @@ def validate(tag, archive):
         if name == "CHANGELOG.md":
             headings = [line for line in text.splitlines() if line.startswith("## [")]
             for line in headings:
-                if not re.fullmatch(r"## \[\d+\.\d+\.\d+(?:-beta(?:\.[1-9]\d*)?)?\] - \d{4}-\d{2}-\d{2}", line):
+                if not re.fullmatch(r"## \[\d+\.\d+\.\d+(?:-beta(?:\.[1-9]\d*)?|-rc\.[1-9]\d*)?\] - \d{4}-\d{2}-\d{2}", line):
                     raise ValueError(f"版本标题和日期须在同一行：{line}")
             if sum(line.startswith(f"## [{version}] - ") for line in headings) != 1:
                 raise ValueError("对应版本日志缺失或重复")
@@ -59,7 +60,7 @@ def main(tag, path):
             validate(tag, archive)
             archive.extractall(tmp)
         env = dict(os.environ, INGEST_STRICT_TESTS="1", PYTHONUTF8="1")
-        for script in ("scripts/doctor.py", "tests/smoke.py", "tests/test_reliability.py", "tests/test_ingest.py", "tests/test_knowledge.py", "tests/test_review.py", "tests/test_concepts.py", "tests/test_hybrid.py", "tests/test_quality.py"):
+        for script in ("scripts/doctor.py", "tests/smoke.py", "tests/test_reliability.py", "tests/test_ingest.py", "tests/test_knowledge.py", "tests/test_review.py", "tests/test_concepts.py", "tests/test_hybrid.py", "tests/test_quality.py", "tests/test_media.py"):
             subprocess.run([sys.executable, script], cwd=Path(tmp) / PREFIX, env=env, check=True)
 
 
