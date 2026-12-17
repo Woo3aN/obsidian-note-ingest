@@ -19,6 +19,7 @@
 
 | 任务 | 命令示例 |
 |---|---|
+| 启用本地向量检索 | [安装与验证 Qwen3](#本地向量检索) |
 | 按问题找章节 | `python scripts/hybrid.py 课程.md --query "如何判断两个图同构" --compact` |
 | 复核草稿和配图 | `python scripts/hybrid.py 课程.md --draft 整理稿.md --image-hashes` |
 | 检查公式与课堂边界 | [公式报告和进度检查](references/quality.md) |
@@ -50,7 +51,7 @@ python scripts/review.py links "课程/主笔记.md" --vault "课程" --limit 5
 | Skills CLI | `npx skills add Woo3aN/obsidian-note-ingest`，用户级安装加 `-g` |
 | Git | 在目标父目录运行 `git clone https://github.com/Woo3aN/obsidian-note-ingest.git`，默认获取主分支 |
 
-例如，WorkBuddy 用户可以将目录放在 `~/.workbuddy/skills/obsidian-note-ingest/`，Claude Code 用户可以放在 `~/.claude/skills/obsidian-note-ingest/`。其他环境按各自的技能目录约定安装。确保目录内能直接看到 `SKILL.md` 和 `scripts/`。
+例如，Codex 用户可以将目录放在 `~/.codex/skills/obsidian-note-ingest/`，WorkBuddy 用户可以将目录放在 `~/.workbuddy/skills/obsidian-note-ingest/`，Claude Code 用户可以放在 `~/.claude/skills/obsidian-note-ingest/`。其他环境按各自的技能目录约定安装。确保目录内能直接看到 `SKILL.md` 和 `scripts/`。
 
 ### 2. 安装依赖并检查环境
 
@@ -78,6 +79,55 @@ python scripts/vaultio.py vaults
 > 把这份课件和课堂转写整理进「离散数学」笔记。保留证明和易错点，先检查已有内容。需要修改原文时，先给我看差异。
 
 库名、课程和写作偏好存放在 Skill 目录外。按[档案说明](references/vault-profile.md)迁移旧配置，升级前保留备份。
+
+## 本地向量检索
+
+**可选功能。** 基础模式可直接使用 Python 检索。要用自然语言查找措辞不同的段落，例如用“每次把候选范围减半”查找“折半查找”，可以开启混合检索。2.0.0 的向量接口使用本机 [Ollama](https://ollama.com/download) 和 [Qwen3-Embedding-0.6B](https://ollama.com/library/qwen3-embedding:0.6b)（1024 维）。安装包不包含模型权重。
+
+### 1. 准备模型
+
+安装并启动 Ollama，在终端检查本机模型。
+
+```sh
+ollama list
+```
+
+如果列表中已有 `qwen3-embedding:0.6b`，直接进入下一步。否则联网下载一次。
+
+```sh
+ollama pull qwen3-embedding:0.6b
+```
+
+如果提示无法连接，请先打开 Ollama 应用，或在单独的终端运行 `ollama serve`。服务已运行时无需重复启动。Skill 不会自动启动服务或下载模型。
+
+### 2. 在一篇笔记上验证
+
+在 Skill 根目录执行，把示例路径换成实际 Markdown 文件。一次查询只读指定笔记。
+
+```sh
+python scripts/hybrid.py "课程/数据结构.md" --query "每次把候选范围减半" --mode hybrid --limit 3
+```
+
+检查输出 JSON。`mode` 为 `hybrid` 表示已使用向量；`items[].hits[]` 中的 `title`、`line` 和 `excerpt` 可定位原文。`score` 只用于排序。语义相近的两段文字可能结论相反，请先核对原文再判断是否重复。
+
+| 模式 | 适用场景 | 服务或模型不可用时 |
+|---|---|---|
+| `basic`（默认） | 关键词、同义词、双链别名、中文片段和英文标识符 | 不连接 Ollama |
+| `auto` | 优先使用本机向量，允许降级 | 返回基础结果，原因见 `fallback` |
+| `hybrid` | 需要确认本次使用了向量 | 报错并返回退出码 2 |
+
+### 3. 复核草稿与管理缓存
+
+```sh
+python scripts/hybrid.py "课程/数据结构.md" --draft "整理稿.md" --mode auto --compact
+python scripts/hybrid.py "课程/数据结构.md" --query "有序表查找" --mode hybrid --cache
+python scripts/hybrid.py "课程/数据结构.md" --clear-cache
+```
+
+- `--compact` 省略正文摘录，保留行号与复核标记。命令不会把建议写回笔记。
+- 默认只在内存中计算。`--cache` 将正文片段的向量保存在库外 `vectors.db`，后续对同一笔记继续加上该参数可复用。`--clear-cache` 只清除此笔记的向量缓存，保留模型、文本索引和 Markdown。
+- `auto` 和 `hybrid` 会把笔记片段及查询或草稿文本发送给 `127.0.0.1:11434` 上的本机服务。端口不同可加 `--port`。仅使用可信的本机服务，妥善保管缓存和输出。
+- `doctor.py` 只检查 Skill 和 Python 依赖。若混合检索失败，请检查 Ollama 是否运行、端口是否一致、模型标签是否完整。详见[检索规则和缓存位置](references/hybrid.md)。
 
 ## 选择提取工具
 
