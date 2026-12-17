@@ -13,9 +13,9 @@
 | 整理整讲、课件与录音 | [按来源建立知识点清单](references/coverage.md) |
 | 核对某个知识点或恢复旧笔记 | [查询来源](references/coverage.md) · [恢复备份](references/pitfalls.md) |
 
-## 2.0.0-rc.2 试用
+## 2.0.0 快速入口
 
-将预发布 ZIP 解压到独立目录，保留稳定版。按需选择入口。
+从 1.5 升级时，请先备份个人档案，解压新版本并运行 `python scripts/doctor.py`。无需迁移笔记或重建原有文本索引。个人档案按[迁移说明](references/vault-profile.md)放在安装目录外。
 
 | 任务 | 命令示例 |
 |---|---|
@@ -28,7 +28,7 @@
 
 ## 只读审查
 
-解压到独立目录，沿用 1.4 的依赖，在解压后的 Skill 目录执行。保留稳定版和个人库档案。
+在 Skill 根目录执行。请按实际笔记路径和授权范围替换示例中的路径。
 
 ```bash
 python scripts/review.py audit "课程/主笔记.md"

@@ -37,7 +37,7 @@ def passages(text):
             elif block:
                 content = "\n".join(block).strip()
                 if content not in ("---", "***", "___", ">"):
-                    yield dict(line=start, heading=section["line"], title=section["title"],
+                    yield dict(line=start, heading=section["line"], title=section["title"], trail=section["trail"],
                                end=num-1, text=content)
                 block = []
         if block:
@@ -77,6 +77,13 @@ def comparable(old, new):
     return bool(shape(old)) and shape(old) == shape(new)
 
 
+def same_context(old, new):
+    """A partial draft may omit outer headings, but named parents must agree."""
+    trail = new["trail"]
+    return (old["title"] == new["title"] and
+            (not trail or old["trail"][-len(trail):] == trail))
+
+
 def plan(note, draft, limit=3, image_hashes=False):
     """全文只在本地内存中比对。给 Agent 返回短摘录和位置，不自动写入。"""
     if note == draft.resolve() or note.samefile(draft):
@@ -110,9 +117,9 @@ def plan(note, draft, limit=3, image_hashes=False):
         if part["standalone"]:
             matches = [prior[i] for i in identical if prior[i]["standalone"]]
             # Reusing an illustration in another context is not a duplicate paragraph.
-            exact_image = (len(matches)==1 and matches[0]["title"]==part["title"]
+            exact_image = (len(matches) == 1 and same_context(matches[0], part)
                            and matches[0]["alt"]==part["alt"])
-            candidates = [dict(title=p["title"], line=p["line"], end=p["end"], heading=p["heading"],
+            candidates = [dict(title=p["title"], trail=p["trail"], line=p["line"], end=p["end"], heading=p["heading"],
                                excerpt=p["text"][:180], similarity=1., flags=[], comparable=False)
                           for p in matches[:limit]]
             action = "exact" if exact_image else "review" if matches or not all(media) else "new_candidate"
@@ -138,13 +145,13 @@ def plan(note, draft, limit=3, image_hashes=False):
         candidates = []
         for _, idx, score in ranked[:limit]:
             old = prior[idx]
-            candidates.append(dict(title=old["title"], line=old["line"], end=old["end"],
+            candidates.append(dict(title=old["title"], trail=old["trail"], line=old["line"], end=old["end"],
                                    heading=old["heading"], excerpt=old["text"][:180],
                                    similarity=round(score, 4), flags=changed_facts(old["prose"], part["prose"]),
                                    comparable=bool(old["title"] and old["title"] == part["title"])
                                    or comparable(old["prose"], part["prose"])))
         if same:
-            action = "exact" if len(same) == 1 and (not part["title"] or same[0] in matching_titles) else "review"
+            action = "exact" if len(same) == 1 and (not part["title"] or same_context(prior[same[0]], part)) else "review"
         elif not candidates:
             action = "new_candidate" if all(media) else "review"
         elif candidates[0]["comparable"] and candidates[0]["flags"] and candidates[0]["similarity"] >= .4:

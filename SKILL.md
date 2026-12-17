@@ -6,7 +6,7 @@ description: 将课件、讲义、转写稿、字幕、截图或 Clippings 素�
 description_zh: 把课件、PDF、录音稿、字幕等学习材料整理成 Obsidian 笔记，查重后追加进课程主笔记。
 description_en: 'Turn lecture slides (PPT/PPTX), PDFs, Word/DOCX, transcripts, subtitles, or screenshots into Obsidian-formatted notes: extract, dedupe, and append into a course note or create a new one. Use when the user says "take notes", "organize this into notes", "write into Obsidian", "archive this", or sends courseware, handouts, transcripts, subtitles, or lecture screenshots to be organized.'
 category: writing
-version: 2.0.0-rc.2
+version: 2.0.0
 author: Woo3aN
 agent_created: true
 ---

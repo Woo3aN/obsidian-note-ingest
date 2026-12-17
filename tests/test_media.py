@@ -32,6 +32,11 @@ class Media(unittest.TestCase):
         self.assertEqual(row["action"],"review")
         self.assertFalse(row["candidates"])
 
+    def test_cross_chapter_caption(self):
+        row = self.compare("# 甲章\n## 示意图\n![图](a.png)", "# 乙章\n## 示意图\n![图](copy.png)")
+        self.assertEqual(row["action"], "review")
+        self.assertEqual(row["candidates"][0]["trail"], ["甲章"])
+
     def test_rename(self):
         self.assertEqual(self.compare("![图](a.png)","![图](copy.png)")["action"],"exact")
 

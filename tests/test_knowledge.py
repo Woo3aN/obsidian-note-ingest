@@ -84,6 +84,18 @@ class Knowledge(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(k.passages("## 章节\n~~~\n内容"))
 
+    def test_plan_parent_mismatch(self):
+        draft = self.base / "draft.md"
+        self.file.write_text("# 第一章\n## 概述\n### 定义\n相同正文", encoding="utf8")
+        draft.write_text("# 第二章\n## 概述\n### 定义\n相同正文", encoding="utf8")
+        self.assertEqual(k.plan(self.file, draft)["items"][0]["action"], "review")
+
+    def test_plan_partial_trail(self):
+        draft = self.base / "draft.md"
+        self.file.write_text("# 第一章\n## 概述\n### 定义\n相同正文", encoding="utf8")
+        draft.write_text("## 概述\n### 定义\n相同正文", encoding="utf8")
+        self.assertEqual(k.plan(self.file, draft)["items"][0]["action"], "exact")
+
     def test_plan_ambiguous(self):
         self.file.write_text("# A\n相同内容\n# B\n相同内容", encoding="utf8")
         draft = self.base / "test.md"
