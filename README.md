@@ -13,15 +13,18 @@
 | 整理整讲、课件与录音 | [按来源建立知识点清单](references/coverage.md) |
 | 核对某个知识点或恢复旧笔记 | [查询来源](references/coverage.md) · [恢复备份](references/pitfalls.md) |
 
-## 2.0.0-rc.1 试用
+## 2.0.0-rc.2 试用
 
-独立图片不再按附件路径比对正文。`knowledge.py plan` 和 `hybrid.py --draft` 可加 `--image-hashes` 验证本地图片内容。基础检索在整句未命中时可返回中文片段候选。见[使用说明和升级方法](references/hybrid.md)。
+将预发布 ZIP 解压到独立目录，保留稳定版。按需选择入口。
 
-`obsidian_lint.py --math-report` 增加损坏转义、花括号、环境和表格公式检查，可选本机 KaTeX。`ingest.py progress` 按已核对的材料清单报告课程进度、超出范围的主题和来源差异。见[命令示例与适用范围](references/quality.md)。
+| 任务 | 命令示例 |
+|---|---|
+| 按问题找章节 | `python scripts/hybrid.py 课程.md --query "如何判断两个图同构" --compact` |
+| 复核草稿和配图 | `python scripts/hybrid.py 课程.md --draft 整理稿.md --image-hashes` |
+| 检查公式与课堂边界 | [公式报告和进度检查](references/quality.md) |
+| 定位独立个人档案 | `python scripts/doctor.py --profile` |
 
-单篇笔记可直接运行 `python scripts/hybrid.py 笔记.md --query "二分查找" --synonym "折半查找"`。默认离线匹配关键词和别名。选择 `--mode hybrid` 后增加本机 Ollama 的 Qwen3 向量检索，`--draft 整理稿.md` 可生成分段查重建议。详见[混合检索与缓存](references/hybrid.md)。
-
-请独立解压，保留 1.5.0 环境。`python scripts/review.py conflicts 笔记.md` 可只读核对跨章节差异。已启用库外索引时可使用 `python scripts/knowledge.py related 笔记.md 散列表 --synonym 哈希表`。更新仅重建变化的章节，详见[使用范围和限制](references/knowledge.md)。
+默认不启用模型。使用本机 Qwen3 时显式添加 `--mode hybrid`。见[检索、缓存和回退说明](references/hybrid.md)。
 
 ## 只读审查
 
@@ -74,7 +77,7 @@ python scripts/vaultio.py vaults
 
 > 把这份课件和课堂转写整理进「离散数学」笔记。保留证明和易错点，先检查已有内容。需要修改原文时，先给我看差异。
 
-库名、课程和写作偏好可以记录在本地的 [库档案](references/vault-profile.md) 中。仓库只提供模板。**升级前备份个人档案和自定义规则，升级后按需合并**，请勿把个人配置提交到公开仓库。
+库名、课程和写作偏好存放在 Skill 目录外。按[档案说明](references/vault-profile.md)迁移旧配置，升级前保留备份。
 
 ## 选择提取工具
 
@@ -219,6 +222,7 @@ obsidian-note-ingest/
 │   ├── flatten_callouts.py 色块降级收口
 │   └── gen_katex_allowlist.py 重新生成 katex_commands.json（KaTeX 升级后跑，需 Node）
 └── tests/
+    ├── test_retrieval.py  排序、精简输出和档案定位
     ├── test_media.py      图片比对和中文查询测试
     ├── test_quality.py    课堂边界、公式和差异测试
     ├── test_hybrid.py     检索、缓存和降级测试
@@ -242,6 +246,7 @@ python tests/test_concepts.py
 python tests/test_hybrid.py
 python tests/test_quality.py
 python tests/test_media.py
+python tests/test_retrieval.py
 ```
 
 测试使用临时目录。CI 在 Linux 和 Windows 上运行。发布流程会检查标签、版本元数据、更新日志和 ZIP 文件清单，再解压运行测试。

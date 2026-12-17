@@ -3,13 +3,13 @@ import argparse
 from collections import Counter
 import hashlib
 import json
-import math
 from pathlib import Path
 import re
 import sqlite3
 import sys
 
 from core import vectors
+from core.retrieval import compact, rerank
 from core.media import searchable
 from knowledge import cache_file, decoded, passages, plan, sections
 
@@ -40,26 +40,7 @@ def terms_for(text, query, synonyms):
 
 
 def partial(rows, query, limit):
-    """Offline fallback only. Rank shared Chinese bigrams by document frequency."""
-    pairs = sorted(set(re.findall(r"(?=([\u3400-\u9fff]{2}))", query[:128])))
-    if len(pairs) < 2:
-        return []
-    candidates = []
-    freq = Counter()
-    for line, title, body in rows:
-        common = [x for x in pairs if x in title or x in body]
-        freq.update(common)
-        if len(common) >= 2:
-            candidates.append((line, title, body, common))
-    best = {}
-    for line, title, body, common in candidates:
-        weight = sum((2 if x in title else 1)*math.log1p(len(rows)/freq[x]) for x in common)
-        if line in best and best[line]["score"] >= weight:
-            continue
-        start = max(0,min((body.index(x) for x in common if x in body),default=0)-40)
-        best[line] = dict(line=line,title=title,matched=[],fragments=common,score=round(weight,6),
-                          cosine=None,excerpt=body[start:start+160])
-    return sorted(best.values(),key=lambda hit:(-hit["score"],hit["line"]))[:limit]
+    return rerank(rows,query,[],limit,{})
 
 
 def rank(rows, terms, matrix, question, limit):
@@ -135,19 +116,19 @@ def run(note, queries, draft=None, synonyms=(), mode="basic", port=11434, cache=
             if mode != "auto":
                 raise
             result.update(fallback=str(exc))
+    trails = {} if draft else {row["line"]: row["trail"] for row in sections(text)}
     for idx, (q, question) in enumerate(zip(queries, questions)):
         if q is None:
             item = result["items"][idx]
             item.update(suggestion=classify(item, []), related=[])
             continue
         terms = [q.casefold()] if draft else terms_for(text, q, synonyms)
-        hits = rank(rows, terms, matrix, question, max(limit, 2) if draft else limit)
+        hits = rank(rows, terms, matrix, question, max(limit, 2) if draft else len(rows))
         if draft:
             item = result["items"][idx]
             item.update(suggestion=classify(item, hits), related=hits[:limit])
         else:
-            if not hits and matrix is None:
-                hits = partial(rows, q, limit)
+            hits = rerank(rows, q, hits, limit, trails)
             result["items"].append(dict(query=q, hits=hits))
     if draft:
         result["suggestions"] = dict(Counter(x["suggestion"] for x in result["items"]))
@@ -165,6 +146,7 @@ def main():
     cli.add_argument("--mode", choices=["basic","auto","hybrid"], default="basic")
     cli.add_argument("--port", type=int, default=11434)
     cli.add_argument("--image-hashes", action="store_true", help="仅在草稿比对时核对本地图片字节")
+    cli.add_argument("--compact", action="store_true", help="省略原文摘录，保留位置和差异标记")
     cli.add_argument("--cache", action="store_true")
     cli.add_argument("--limit", type=int, default=3)
     args = cli.parse_args()
@@ -183,7 +165,9 @@ def main():
         if note.suffix.lower() != ".md" or not note.is_file():
             cli.error("请选择单篇 Markdown 笔记")
         data = run(note, args.query, args.draft, args.synonym, args.mode, args.port, args.cache, args.limit, args.image_hashes)
-    print(json.dumps(data, ensure_ascii=False))
+    if args.compact and not args.clear_cache:
+        data = compact(data)
+    print(json.dumps(data, ensure_ascii=False, separators=(",",":") if args.compact else None))
 
 
 if __name__ == "__main__":

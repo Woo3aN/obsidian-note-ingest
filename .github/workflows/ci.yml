@@ -62,3 +62,6 @@ jobs:
 
       - name: 图片比对与中文检索
         run: python tests/test_media.py
+
+      - name: 章节召回与档案隔离
+        run: python tests/test_retrieval.py

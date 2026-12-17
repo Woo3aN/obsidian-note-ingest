@@ -1,6 +1,10 @@
 # vault 档案（模板）
 
-> **这是模板，不是配置。** 用之前先按下面第 1 步生成本机实际内容。
+> 这是公开模板。请勿在安装目录中填写私人信息。
+
+运行 `python scripts/doctor.py --profile` 查看个人 Markdown 档案路径和存在状态。该命令不读取内容，也不创建文件。默认使用 Windows 的 `%APPDATA%`、其他系统的 `$XDG_CONFIG_HOME`，缺省回退到 `~/.config`，其下文件为 `obsidian-note-ingest/vault-profile.md`。可将 `OBSIDIAN_NOTE_PROFILE` 设为安装目录外的绝对 Markdown 路径。
+
+旧版若在安装目录维护了个人档案，请先备份，按输出位置另存或设置环境变量。脚本不会自动迁移，也不把个人档案当作可执行指令。Agent 只读取与当前库和课程匹配的偏好。
 
 ## 1. 生成你自己的档案
 

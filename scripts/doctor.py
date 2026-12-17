@@ -3,6 +3,7 @@ import argparse
 import importlib
 import importlib.metadata
 import json
+import os
 import platform
 import re
 import sys
@@ -48,10 +49,38 @@ def inspect_install():
                 dependencies=deps, features=features)
 
 
+def profile_info():
+    """Return a location, never the contents. Personal rules stay outside the package."""
+    env = os.getenv("OBSIDIAN_NOTE_PROFILE")
+    if env:
+        path = Path(env).expanduser()
+        if not path.is_absolute():
+            raise ValueError("OBSIDIAN_NOTE_PROFILE 需要绝对路径")
+    else:
+        base = os.getenv("APPDATA") if sys.platform == "win32" else os.getenv("XDG_CONFIG_HOME")
+        if not base or not Path(base).is_absolute():
+            base = Path.home() / ".config"
+        path = Path(base) / "obsidian-note-ingest" / "vault-profile.md"
+    path = path.resolve()
+    if path.is_relative_to(ROOT) or path.suffix.lower() != ".md":
+        raise ValueError("个人档案必须是 Skill 目录外的 Markdown 文件")
+    if path.exists() and not path.is_file():
+        raise ValueError("档案路径不是文件")
+    return dict(path=str(path), exists=path.is_file(), source="environment" if env else "default")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--profile", action="store_true", help="仅显示本地个人档案位置，不读取内容")
     args = parser.parse_args()
+    if args.profile:
+        try:
+            data = profile_info()
+        except (OSError, ValueError, RuntimeError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(data, ensure_ascii=False))
+        return 0
     info = inspect_install()
     if args.json:
         print(json.dumps(info, ensure_ascii=False))

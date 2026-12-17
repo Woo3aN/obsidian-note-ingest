@@ -6,7 +6,7 @@ description: 将课件、讲义、转写稿、字幕、截图或 Clippings 素�
 description_zh: 把课件、PDF、录音稿、字幕等学习材料整理成 Obsidian 笔记，查重后追加进课程主笔记。
 description_en: 'Turn lecture slides (PPT/PPTX), PDFs, Word/DOCX, transcripts, subtitles, or screenshots into Obsidian-formatted notes: extract, dedupe, and append into a course note or create a new one. Use when the user says "take notes", "organize this into notes", "write into Obsidian", "archive this", or sends courseware, handouts, transcripts, subtitles, or lecture screenshots to be organized.'
 category: writing
-version: 2.0.0-rc.1
+version: 2.0.0-rc.2
 author: Woo3aN
 agent_created: true
 ---
@@ -43,11 +43,9 @@ python scripts/vaultio.py vaults
 
 ## 3. 收录流程
 
-多来源续写时，按[课堂进度与公式核对](references/quality.md)检查清单中的授课边界和来源差异。最后关联页仅供定位，不能代替实际课堂进度。
-
-跨章核对可运行 `review.py conflicts`。仅对用户已启用索引的范围使用 `knowledge.py related`，按[章节检索](references/knowledge.md)复核命中。链接别名、条件差异均属线索，须查原文。
-
-仅审查或推荐链接时，按 [只读审查](references/review.md) 运行 `review.py audit` 或 `links` 后返回结果。仅在用户明确指定扫描范围时使用 `links`。请核对上下文和原材料，未经确认不改正文。
+- 仅审查或推荐链接时，运行 [review.py](references/review.md) 的 `audit`、`conflicts` 或 `links`。仅在明确范围内推荐链接，核对后返回结果。
+- 多来源续写时，按[课堂进度与公式核对](references/quality.md)检查授课边界和来源差异。最后关联页仅供定位。
+- 长笔记可先用 [hybrid.py --compact](references/hybrid.md) 获取位置，再按摘要回读。仅在已启用索引的范围用 `knowledge.py related`。检索命中须核对原文。
 
 ### 3.1 定位笔记
 
@@ -59,7 +57,7 @@ python scripts/ingest.py history "课程.md" --source "材料.pdf"
 
 长笔记先按 [局部读取指南](references/knowledge.md) 用 `knowledge.py read` 读取相关章节。已启用索引时用 `search` 检索，按返回的文件、行号与摘要读取原文。未启用时沿用 `outline`，未经用户同意不创建持久索引。命中不足时扩大检索范围，仍需完整处理新材料。
 
-查看目标小节、标题层级、文末导航和待整理块。按用户本次要求、[本地课程档案](references/vault-profile.md)、通用规则的顺序处理。模板不代表用户偏好。
+查看目标小节、标题层级、文末导航和待整理块。运行 `doctor.py --profile` 定位[个人档案](references/vault-profile.md)，仅加载匹配课程的偏好。用户本次要求优先，模板不代表用户偏好。
 
 整讲、多来源和修订任务逐份查历史。原文件相同也要看笔记和证据行是否变动。没有记录仍须查重。无旧笔记时跳过 `outline`。
 

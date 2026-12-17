@@ -26,7 +26,7 @@ python scripts/hybrid.py "课程.md" --clear-cache
 
 默认只在内存中计算。显式开启 `--cache` 才在 `knowledge.py` 同范围的库外缓存目录创建独立 `vectors.db`，不需要预先 build。记录模型摘要、片段摘要、向量和校验值，不保存正文或查询。向量仍可能泄露语义。相同标题与片段移动后可复用，模型摘要变化时重新编码，旧片段在下一次成功同步时移除。单条校验失败自动重算。整库损坏或归属不明时停止，检查后可指定新的库外 `OBSIDIAN_NOTE_INDEX_DIR`。`--clear-cache` 只清除此笔记的向量缓存，`knowledge.py clear` 只清除原有文本索引。
 
-## 2.0.0-rc.1 图片查重
+## 图片查重
 
 ```sh
 python scripts/knowledge.py plan 课程.md --draft 整理稿.md --image-hashes
@@ -43,6 +43,15 @@ python scripts/hybrid.py 课程.md --draft 整理稿.md --mode hybrid --image-ha
 
 ## 基础检索补充与回退
 
-基础模式完整词项无结果时，尝试匹配查询前 128 字符中的至少两个不同中文双字片段。`fragments` 列出重合部分，这类候选分值只在本次片段检索内部使用，不能当作置信度。此策略不参与草稿查重。
+查询时同时考虑完整命中、前 160 字符中的中文双字片段和英文标识符。稀有片段和标题命中获得额外权重，泛化小结在未完整命中时降权。基础模式的片段候选在 `fragments` 中列出重合部分。分值只用于当前检索的排序。此策略不改变整理稿的查重阈值。
+
+默认查询结果的 `trail` 给出父标题。使用 `--compact` 时省略摘录、父标题和匹配细节，保留排序、行号、文档哈希、分类与差异标记。可据此先筛选，再回读少量原文。精简模式仍包含用户查询和标题，不能当作脱敏工具。
+
+```sh
+python scripts/hybrid.py 课程.md --query "怎样判断两图同构" --compact
+python scripts/knowledge.py read 课程.md --line 42 --expect-sha256 "<note_sha256>"
+```
+
+把示例行号和摘要替换为同一次查询返回的值。草稿比对中 `candidates` 使用 `heading` 指向标题，`related` 和查询命中使用 `line`。
 
 独立解压，保留原目录及个人档案。沿用 beta.2 的命令、依赖和索引结构。如需回退，切回旧版目录即可。正文分片去除图片路径后，相应向量下次同步时会按内容重新计算。
