@@ -13,25 +13,26 @@
 | 整理整讲、课件与录音 | [按来源建立知识点清单](references/coverage.md) |
 | 核对某个知识点或恢复旧笔记 | [查询来源](references/coverage.md) · [恢复备份](references/pitfalls.md) |
 
-## 2.0.0 快速入口
+## 快速入口
 
 从 1.5 升级时，请先备份个人档案，解压新版本并运行 `python scripts/doctor.py`。无需迁移笔记或重建原有文本索引。个人档案按[迁移说明](references/vault-profile.md)放在安装目录外。
 
 | 任务 | 命令示例 |
 |---|---|
-| 启用本地向量检索 | [安装与验证 Qwen3](#本地向量检索) |
+| 启用本地向量检索 | [选择并验证向量模型](#本地向量检索) |
 | 按问题找章节 | `python scripts/hybrid.py 课程.md --query "如何判断两个图同构" --compact` |
 | 复核草稿和配图 | `python scripts/hybrid.py 课程.md --draft 整理稿.md --image-hashes` |
 | 检查公式与课堂边界 | [公式报告和进度检查](references/quality.md) |
 | 定位独立个人档案 | `python scripts/doctor.py --profile` |
 
-默认不启用模型。使用本机 Qwen3 时显式添加 `--mode hybrid`。见[检索、缓存和回退说明](references/hybrid.md)。
+默认不启用模型。使用本机向量模型 时显式添加 `--mode hybrid`。见[检索、缓存和回退说明](references/hybrid.md)。
 
 ## 只读审查
 
 在 Skill 根目录执行。请按实际笔记路径和授权范围替换示例中的路径。
 
 ```bash
+python scripts/review.py structure "课程/主笔记.md"
 python scripts/review.py audit "课程/主笔记.md"
 python scripts/review.py links "课程/主笔记.md" --vault "课程" --limit 5
 ```
@@ -82,7 +83,7 @@ python scripts/vaultio.py vaults
 
 ## 本地向量检索
 
-**可选功能。** 基础模式可直接使用 Python 检索。要用自然语言查找措辞不同的段落，例如用“每次把候选范围减半”查找“折半查找”，可以开启混合检索。2.0.0 的向量接口使用本机 [Ollama](https://ollama.com/download) 和 [Qwen3-Embedding-0.6B](https://ollama.com/library/qwen3-embedding:0.6b)（1024 维）。安装包不包含模型权重。
+**可选功能。** 基础模式可直接使用 Python 检索。要用自然语言查找措辞不同的段落，例如用“每次把候选范围减半”查找“折半查找”，可以开启混合检索。通过本机 [Ollama](https://ollama.com/download) 调用向量模型，维度从模型响应读取。安装包不包含模型权重。
 
 ### 1. 准备模型
 
@@ -92,7 +93,7 @@ python scripts/vaultio.py vaults
 ollama list
 ```
 
-如果列表中已有 `qwen3-embedding:0.6b`，直接进入下一步。否则联网下载一次。
+如果已有可用的本地向量模型，直接进入下一步。如果还没有，可按需下载一个，例如以下默认模型。
 
 ```sh
 ollama pull qwen3-embedding:0.6b
@@ -107,6 +108,14 @@ ollama pull qwen3-embedding:0.6b
 ```sh
 python scripts/hybrid.py "课程/数据结构.md" --query "每次把候选范围减半" --mode hybrid --limit 3
 ```
+
+要使用其他已安装的向量模型，把 `ollama list` 中的名称传给 `--model`。例如使用 Nomic 时无需安装 Qwen。
+
+```sh
+python scripts/hybrid.py "课程/数据结构.md" --query "每次把候选范围减半" --mode hybrid --model nomic-embed-text:latest
+```
+
+选择顺序为命令行 `--model`、环境变量 `OBSIDIAN_NOTE_EMBED_MODEL`、兼容默认值 `qwen3-embedding:0.6b`。在 PowerShell 中运行 `$env:OBSIDIAN_NOTE_EMBED_MODEL = "nomic-embed-text:latest"` 可为当前会话设置模型。只支持本机 Ollama 嵌入接口。不同模型的缓存不混用，切换后首次使用 `--cache` 会重新编码。
 
 检查输出 JSON。`mode` 为 `hybrid` 表示已使用向量；`items[].hits[]` 中的 `title`、`line` 和 `excerpt` 可定位原文。`score` 只用于排序。语义相近的两段文字可能结论相反，请先核对原文再判断是否重复。
 

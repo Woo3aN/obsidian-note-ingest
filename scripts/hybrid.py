@@ -82,7 +82,7 @@ def classify(item, hits):
     return "uncertain"
 
 
-def run(note, queries, draft=None, synonyms=(), mode="basic", port=11434, cache=False, limit=3, image_hashes=False):
+def run(note, queries, draft=None, synonyms=(), mode="basic", port=11434, cache=False, limit=3, image_hashes=False, model=None):
     raw = note.read_bytes()
     text = decoded(raw)
     sha = hashlib.sha256(raw).hexdigest()
@@ -108,7 +108,7 @@ def run(note, queries, draft=None, synonyms=(), mode="basic", port=11434, cache=
         path = cache_file(note).with_name("vectors.db") if cache else None
         try:
             matrix, encoded, stats = vectors.vectors(
-                port, [title[:128]+" "+body for _,title,body in rows], [queries[i] for i in active], path)
+                port, [title[:128]+" "+body for _,title,body in rows], [queries[i] for i in active], path, model)
             for i, vec in zip(active, encoded):
                 questions[i] = vec
             result.update(mode="hybrid", vectors=stats)
@@ -144,6 +144,7 @@ def main():
     action.add_argument("--clear-cache", action="store_true")
     cli.add_argument("--synonym", action="append", default=[])
     cli.add_argument("--mode", choices=["basic","auto","hybrid"], default="basic")
+    cli.add_argument("--model", help="本机 Ollama 向量模型名，优先于 OBSIDIAN_NOTE_EMBED_MODEL")
     cli.add_argument("--port", type=int, default=11434)
     cli.add_argument("--image-hashes", action="store_true", help="仅在草稿比对时核对本地图片字节")
     cli.add_argument("--compact", action="store_true", help="省略原文摘录，保留位置和差异标记")
@@ -153,6 +154,8 @@ def main():
     note = args.note.expanduser().resolve()
     if not 1 <= args.limit <= 100 or not 1 <= args.port <= 65535:
         cli.error("limit 应为 1–100，port 应为 1–65535")
+    if args.model and args.mode == "basic":
+        cli.error("--model 需要 --mode hybrid 或 auto")
     if args.image_hashes and not args.draft:
         cli.error("--image-hashes 需要 --draft")
     if args.synonym and len(args.query or []) != 1:
@@ -164,7 +167,7 @@ def main():
     else:
         if note.suffix.lower() != ".md" or not note.is_file():
             cli.error("请选择单篇 Markdown 笔记")
-        data = run(note, args.query, args.draft, args.synonym, args.mode, args.port, args.cache, args.limit, args.image_hashes)
+        data = run(note, args.query, args.draft, args.synonym, args.mode, args.port, args.cache, args.limit, args.image_hashes, args.model)
     if args.compact and not args.clear_cache:
         data = compact(data)
     print(json.dumps(data, ensure_ascii=False, separators=(",",":") if args.compact else None))

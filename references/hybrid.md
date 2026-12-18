@@ -12,7 +12,8 @@ python scripts/hybrid.py "课程.md" --clear-cache
 ## 模式和隐私
 
 - `basic` 为默认模式，不连接服务。查询匹配字面词、显式同义词和双链显示名。`--synonym` 仅用于单条查询，可重复指定。草稿沿用原有字符片段匹配。
-- `hybrid` 要求本机 Ollama 已在运行，且已有 `qwen3-embedding:0.6b`。需要安装时由用户自行选择是否运行 `ollama pull qwen3-embedding:0.6b`。命令不启动服务、不下载模型。服务不可用时退出码为 2。
+- `hybrid` 要求本机 Ollama 已在运行，且已安装所选本地向量模型。优先使用 `--model`，其次为 `OBSIDIAN_NOTE_EMBED_MODEL`，默认 `qwen3-embedding:0.6b`。例如 `--mode hybrid --model nomic-embed-text:latest`。需要安装时由用户自行选择是否运行 `ollama pull qwen3-embedding:0.6b`。命令不启动服务、不下载模型。服务不可用时退出码为 2。
+- Qwen3 使用查询指令，Nomic 使用 `search_query: ` 和 `search_document: ` 前缀，其他模型使用原文。向量维度从查询结果读取。缓存按模型名称和摘要核对，成功切换后只保留当前模型的数据。
 - `auto` 主动检查同一服务，缺少模型或推理失败时返回基础结果，原因见 `fallback`。路径和缓存错误仍会报错。
 - 两种增强模式会把笔记片段和查询或整理稿片段发送到 `127.0.0.1` 的 Ollama 接口，默认端口 11434，可用 `--port` 更改。仅连接自己信任的本机服务。客户端不使用代理，不跟随重定向。日志和 JSON 可能包含笔记摘录，请勿公开。
 

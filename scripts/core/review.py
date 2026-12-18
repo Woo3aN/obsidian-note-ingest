@@ -89,6 +89,7 @@ def targets(files, source, body):
     def register(term, heading=""):
         if (3 <= len(term) <= 48 and not term.isdigit()
                 and term in body and not re.search(r"[#|\[\]^`*$\r\n]", term)
+                and not (heading and term in {"形式化定义", "输入输出", "输入与输出", "基本概念", "基本定义"})
                 and term not in {"相关链接", "本章小结", "参考资料", "参考文献"}):
             candidates[term].append((path, base, heading))
 
@@ -146,4 +147,36 @@ def links(text, files, source, limit):
                 result.append(dict(line=n, term=term, target=ref, wiki=f"[[{ref}|{term}]]"))
                 if len(result) == limit:
                     return result
+    return result
+
+
+def structure(text):
+    """Return optional editorial checks without rewriting headings or dates."""
+    lines = text.splitlines()
+    end = frontmatter_span(text)[1]
+    result = []
+    scope = False
+    dates = []
+    fence = Fence()
+    comment = False
+    for n, line in enumerate(lines[end:], end + 1):
+        if fence.skip(line, n):
+            continue
+        if comment or "<!--" in line:
+            comment = line.rfind("<!--") > line.rfind("-->") if "<!--" in line else "-->" not in line
+            continue
+        h = HEADING.match(line)
+        if h and len(h[1]) >= 5 and not re.match(r"(?:\d+(?:\.\d+)*[、.）)\s]|第.+?[章节])", h[2].strip()):
+            result.append(dict(code="deep_heading", line=n, title=h[2].strip()))
+        if not line.startswith(">"):
+            scope = False
+        elif re.match(r"^>\s*\[!", line):
+            scope = "本笔记范围" in line
+        elif scope:
+            for m in re.finditer(r"(?:^>\s*-\s*|[；;]\s*)(\d{1,2})/(\d{1,2})(?=\s|$)", line):
+                dates.append((int(m[1]), int(m[2]), n))
+    stamp = re.search(r"""(?m)^updated:\s*['"]?(\d{4})-(\d\d)-(\d\d)""", "\n".join(lines[:end]))
+    if stamp and dates and not any((m, d) == (int(stamp[2]), int(stamp[3])) for m, d, _ in dates):
+        m, d, n = dates[-1]
+        result.append(dict(code="scope_date", line=n, last=f"{m}/{d}", updated="-".join(stamp.groups())))
     return result

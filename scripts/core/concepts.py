@@ -62,6 +62,11 @@ def conflicts(text, sections, changed_facts, limit):
         for old, prior in group.items():
             if prior["heading"] == item["heading"]:
                 continue
+            # A bare Big-O statement depends on the operation named by the heading.
+            if (key in {"时间复杂度为", "空间复杂度为", "时间复杂度", "空间复杂度"}
+                    and all(re.search(r"\$\s*O\s*\(", value) for value in (old, sentence))
+                    and re.sub(r"^[\d.\s]+", "", prior["title"]) != re.sub(r"^[\d.\s]+", "", item["title"])):
+                continue
             flags = changed_facts(old, sentence)
             if re.findall(r"允许|禁止|必须|不得|可以|不能|至少|至多", old) != re.findall(
                     r"允许|禁止|必须|不得|可以|不能|至少|至多", sentence) and "conditions" not in flags:

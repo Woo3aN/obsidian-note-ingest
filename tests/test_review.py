@@ -9,7 +9,7 @@ import unittest
 S = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(S))
 from core import markdown
-from core.review import audit, links
+from core.review import audit, links, structure
 import knowledge
 import vaultio
 
@@ -82,6 +82,16 @@ class Links(unittest.TestCase):
 
     def suggest(self, text, limit=10):
         return links(text, knowledge.scan(self.root), self.note, limit)
+
+    def test_structure(self):
+        note = "---\nupdated: 2026-12-16\n---\n> [!info] 本笔记范围\n> - 10/27 修订\n"
+        body = "##### 小结\n##### 1.2 定义\n```\n##### 示例\n```"
+        self.assertEqual([x["code"] for x in structure(note + body)], ["deep_heading", "scope_date"])
+        self.assertFalse(structure(note + "> - 12/16 补充\n"))
+
+    def test_generic_heading(self):
+        self.write("编程.md", "## 输入输出\n## 形式化定义")
+        self.assertFalse(self.suggest("输入输出与形式化定义"))
 
     def test_heading(self):
         result = self.suggest("# 测试\n平衡二叉树")[0]

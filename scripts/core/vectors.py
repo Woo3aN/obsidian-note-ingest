@@ -36,19 +36,37 @@ def request(port, path, payload=None):
         conn.close()
 
 
-def identify(port):
+def model_name(value=None):
+    name = (value or os.getenv("OBSIDIAN_NOTE_EMBED_MODEL") or MODEL).strip()
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._/-]*(?::[A-Za-z0-9._-]+)?", name):
+        raise ValueError("请指定本机 Ollama 模型名，不接受 URL")
+    return name if ":" in name else name+":latest"
+
+
+def prefixes(name):
+    family = name.split("/")[-1].split(":")[0]
+    if family == "qwen3-embedding":
+        return PROMPT, ""
+    if family == "nomic-embed-text":
+        return "search_query: ", "search_document: "
+    return "", ""
+
+
+def identify(port, name=MODEL):
     models = request(port, "/api/tags").get("models")
     if isinstance(models, list):
         for item in models:
-            if isinstance(item, dict) and item.get("name") == MODEL:
+            if isinstance(item, dict) and item.get("name") == name:
+                if item.get("remote_host") or item.get("remote_model") or name.endswith((":cloud", "-cloud")):
+                    raise Unavailable("不使用远程模型")
                 digest = item.get("digest")
                 if isinstance(digest, str) and re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", digest):
-                    return MODEL + ":" + digest
-    raise Unavailable("本机没有可验证的 " + MODEL)
+                    return name + ":" + digest
+    raise Unavailable("本机没有可验证的 " + name)
 
 
-def normalize(vec):
-    if not isinstance(vec, (list, tuple)) or len(vec) != 1024:
+def normalize(vec, dimension=None):
+    if not isinstance(vec, (list, tuple)) or not 2 <= len(vec) <= 65536 or (dimension is not None and len(vec) != dimension):
         raise Unavailable("向量维度错误")
     try:
         length = math.sqrt(sum(x*x for x in vec))
@@ -59,14 +77,16 @@ def normalize(vec):
     return tuple(x/length for x in vec)
 
 
-def embed(port, texts):
+def embed(port, texts, name=MODEL, dimension=None):
     result = []
     for i in range(0, len(texts), 12):
         batch = texts[i:i+12]
-        rows = request(port, "/api/embed", dict(model=MODEL, input=batch, truncate=False)).get("embeddings")
+        rows = request(port, "/api/embed", dict(model=name, input=batch, truncate=False)).get("embeddings")
         if not isinstance(rows, list) or len(rows) != len(batch):
             raise Unavailable("向量数量不匹配")
-        result.extend(normalize(row) for row in rows)
+        for row in rows:
+            result.append(normalize(row, dimension))
+            dimension = len(result[-1])
     return result
 
 
@@ -87,8 +107,16 @@ def clear(path):
     return False
 
 
-def vectors(port, docs, queries, path=None):
-    model = identify(port)
+def vectors(port, docs, queries, path=None, model_name_arg=None):
+    name = model_name(model_name_arg)
+    model = identify(port, name)
+    query_prefix, doc_prefix = prefixes(name)
+    questions = embed(port, [query_prefix+q for q in queries], name)
+    if not questions:
+        raise ValueError("需要至少一条查询")
+    dimension = len(questions[0])
+    fmt = f"<{dimension}f"
+    docs = [doc_prefix+x for x in docs]
     keys = [hashlib.sha256(x.encode()).hexdigest() for x in docs]
     unique = dict(zip(keys, docs))
     known = {}
@@ -99,13 +127,12 @@ def vectors(port, docs, queries, path=None):
                 for key, blob, checksum in db.execute("SELECT key,vec,checksum FROM vectors WHERE model=?", (model,)):
                     if key in unique and isinstance(blob, bytes) and hashlib.sha256(blob).hexdigest() == checksum:
                         try:
-                            known[key] = normalize(struct.unpack("<1024f", blob))
+                            known[key] = normalize(struct.unpack(fmt, blob), dimension)
                         except (Unavailable, struct.error, TypeError):
                             pass
     missing = [k for k in unique if k not in known]
-    known.update(zip(missing, embed(port, [unique[k] for k in missing])))
-    questions = embed(port, [PROMPT+q for q in queries])
-    if identify(port) != model:
+    known.update(zip(missing, embed(port, [unique[k] for k in missing], name, dimension)))
+    if identify(port, name) != model:
         raise Unavailable("模型已切换，请重新检索")
     if path:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -120,8 +147,8 @@ def vectors(port, docs, queries, path=None):
                 if key not in unique:
                     db.execute("DELETE FROM vectors WHERE key=?", (key,))
             for key in missing:
-                blob = struct.pack("<1024f", *known[key])
+                blob = struct.pack(fmt, *known[key])
                 db.execute("INSERT OR REPLACE INTO vectors VALUES(?,?,?,?)",
                            (model, key, blob, hashlib.sha256(blob).hexdigest()))
-    return [known[k] for k in keys], questions, dict(model=model, encoded=len(missing),
+    return [known[k] for k in keys], questions, dict(model=model, dimension=dimension, encoded=len(missing),
                                                     reused=len(unique)-len(missing))

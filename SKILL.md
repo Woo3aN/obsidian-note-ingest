@@ -6,7 +6,7 @@ description: 将课件、讲义、转写稿、字幕、截图或 Clippings 素�
 description_zh: 把课件、PDF、录音稿、字幕等学习材料整理成 Obsidian 笔记，查重后追加进课程主笔记。
 description_en: 'Turn lecture slides (PPT/PPTX), PDFs, Word/DOCX, transcripts, subtitles, or screenshots into Obsidian-formatted notes: extract, dedupe, and append into a course note or create a new one. Use when the user says "take notes", "organize this into notes", "write into Obsidian", "archive this", or sends courseware, handouts, transcripts, subtitles, or lecture screenshots to be organized.'
 category: writing
-version: 2.0.0
+version: 2.1.0-beta.1
 author: Woo3aN
 agent_created: true
 ---
@@ -43,7 +43,7 @@ python scripts/vaultio.py vaults
 
 ## 3. 收录流程
 
-- 仅审查或推荐链接时，运行 [review.py](references/review.md) 的 `audit`、`conflicts` 或 `links`。仅在明确范围内推荐链接，核对后返回结果。
+- 仅审查或推荐链接时，运行 [review.py](references/review.md) 的 `audit`、`structure`、`conflicts` 或 `links`。仅在明确范围内推荐链接，核对后返回结果。
 - 多来源续写时，按[课堂进度与公式核对](references/quality.md)检查授课边界和来源差异。最后关联页仅供定位。
 - 长笔记可先用 [hybrid.py --compact](references/hybrid.md) 获取位置，再按摘要回读。仅在已启用索引的范围用 `knowledge.py related`。检索命中须核对原文。
 
@@ -129,6 +129,7 @@ python scripts/vaultio.py insert "课程.md" --anchor "## 标题" --content-file
 
 ```sh
 python scripts/obsidian_lint.py "课程.md"
+python scripts/review.py structure "课程.md"
 python scripts/ingest.py audit "课程.md" --manifest review.yaml
 ```
 

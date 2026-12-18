@@ -19,6 +19,21 @@ def fake(port, path, payload=None):
 
 
 class Hybrid(unittest.TestCase):
+    def test_model_selection(self):
+        with patch.dict("os.environ", OBSIDIAN_NOTE_EMBED_MODEL="nomic-embed-text"):
+            self.assertEqual(v.model_name(), "nomic-embed-text:latest")
+            self.assertEqual(v.model_name(v.MODEL), v.MODEL)
+        with self.assertRaises(ValueError):
+            v.model_name("https://example.invalid")
+
+    def test_other_dimension(self):
+        with patch.object(v, "identify", return_value="local"), patch.object(
+                v, "request", return_value={"embeddings": [[1, 0, 0]]}) as req:
+            _, _, stats = v.vectors(1, ["doc"], ["query"], None, "nomic-embed-text")
+            self.assertEqual(stats["dimension"], 3)
+            self.assertEqual([call.args[2]["input"][0] for call in req.call_args_list],
+                             ["search_query: query", "search_document: doc"])
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

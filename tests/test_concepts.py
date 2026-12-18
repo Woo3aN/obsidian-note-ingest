@@ -68,6 +68,11 @@ class ConceptTests(unittest.TestCase):
     def test_negative(self):
         self.assertTrue(self.compare("该算法稳定性好", "该算法稳定性不好"))
 
+    def test_complexity(self):
+        a, b = "时间复杂度为 $O(n)$。", "时间复杂度为 $O(1)$。"
+        self.assertFalse(self.compare(a, b))
+        self.assertTrue(self.compare(a, b, "甲"))
+
     def test_formula(self):
         self.assertIn("math", self.compare("时间复杂度为 $n$", "时间复杂度为 $m$")[0]["flags"])
 

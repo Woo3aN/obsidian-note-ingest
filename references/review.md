@@ -2,6 +2,12 @@
 
 在 Skill 根目录运行，输入为 UTF-8 Markdown。行号从 1 开始，指向原文。成功时退出码为 0，JSON 的 `count` 表示返回条数，`items` 为结果。参数或读取失败时退出码为 2，不能将失败当作零发现。
 
+## 复核结构
+
+`python scripts/review.py structure "课程/笔记.md"`
+
+`deep_heading` 标出可能适合改为段首加粗的五、六级标题。先核对材料编号和链接锚点，保留原有章级。`scope_date` 表示“本笔记范围”中已有的月/日记录未覆盖 `updated` 当天。对照变更记录核实，不推测缺失日期。两项均为建议，不影响格式检查。
+
 ## 核对单篇笔记
 
 `python scripts/review.py audit "课程/笔记.md"`
